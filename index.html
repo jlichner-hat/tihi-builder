@@ -243,6 +243,20 @@ th.opt{text-align:right}
 <div class="grid">
   <!-- INPUTS -->
   <div class="col">
+    <section class="panel" aria-labelledby="shpH" id="shpPanel">
+      <div class="panel-head"><div><div class="step">Optional</div><h2 id="shpH">Saved shipments</h2></div>
+        <span id="shpCur" class="hint" role="status"></span></div>
+      <div class="lib-row">
+        <label for="shpSel">Open a saved shipment<select id="shpSel" disabled><option value="">Sign in to see saved shipments</option></select></label>
+        <button id="shpOpen" type="button" disabled>Open</button>
+      </div>
+      <div class="lib-row">
+        <label for="shpName">Save this shipment as<input id="shpName" type="text" maxlength="120" autocomplete="off" placeholder="e.g. PO 4512 to Dallas"></label>
+        <button id="shpSave" class="primary" type="button" disabled>Save shipment</button>
+      </div>
+      <details id="shpManage" hidden><summary>Manage saved shipments</summary><div id="shpList" class="col"></div></details>
+      <p id="shpMsg" class="hint">Only saved when you click Save shipment. Saved shipments are shared with everyone in your company, so a colleague can open and finish one.</p>
+    </section>
     <section class="panel" aria-labelledby="pkgH">
       <div class="panel-head"><div><div class="step">Step 1</div><h2 id="pkgH">Items</h2></div></div>
       <label for="pkgCount">Number of different items
@@ -1885,7 +1899,7 @@ if(!sb){
 function alertMsg(t){const b=$("companyList");const p=document.createElement("p");p.className="msg err";p.textContent=t;b.prepend(p)}
 
 /* ---------- EVENTS ---------- */
-function rerender(){try{renderResults()}catch(e){$("results").innerHTML=`<div class="alert">Couldn't calculate: ${esc(e.message)}</div>`}}
+function rerender(){try{renderResults()}catch(e){$("results").innerHTML=`<div class="alert">Couldn't calculate: ${esc(e.message)}</div>`};shpStatus()}
 $("pkgCount").addEventListener("change",e=>{
   let n=Math.max(1,Math.min(20,Math.floor(num(e.target.value,1))));e.target.value=n;
   while(state.packages.length<n){const i=state.packages.length;state.packages.push({name:"Case "+LETTERS[i],L:12,W:12,H:12,wt:20,qty:100,pallet:"auto"})}
@@ -1936,7 +1950,103 @@ $("dbl").addEventListener("change",e=>{state.dbl=e.target.checked;rerender()});
 $("mixPallet").addEventListener("change",e=>{state.mixPallet=e.target.value;rerender()});
 $("truckPreset").addEventListener("change",e=>{state.truck=e.target.value;const t=TRUCKS[e.target.value];
   if(t){state.tL=t.L;state.tW=t.W;state.tH=t.H;state.tMax=t.max;syncGlobals()}rerender()});
-$("resetBtn").addEventListener("click",()=>{state=JSON.parse(JSON.stringify(EXAMPLE));palSeq=1;init()});
+$("resetBtn").addEventListener("click",()=>{state=JSON.parse(JSON.stringify(EXAMPLE));palSeq=1;SHPCUR=null;$("shpName").value="";init()});
+/* ---------- SAVED SHIPMENTS ----------
+   Opt-in: nothing is stored until the operator clicks Save shipment. Each row (table saved_shipments)
+   keeps a copy of `state` (always inches/pounds) under a name, shared by the company. Anyone can save
+   new ones; the person who saved one, or a Packaging engineer / Admin, can replace or delete it. */
+let SHIPS=[],SHPCUR=null,shpArm=null,shpDelArm=null;
+const shpKey=s=>String(s).trim().toLowerCase();
+const shpSnap=()=>JSON.stringify(state);
+const shpMsg=t=>{$("shpMsg").textContent=t};
+const SHP_NO_TABLE="Saved shipments aren't set up yet. An admin needs to run supabase/saved-shipments.sql in the Supabase SQL Editor.";
+const shpCanEdit=r=>!!PROFILE&&(r.created_by===PROFILE.id||canBoxTools());
+const shpWhen=t=>{const d=new Date(t);return isNaN(d)?"":d.toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})};
+function shpStatus(){
+  const el=$("shpCur");if(!el)return;
+  if(!SHPCUR){el.textContent="";return}
+  const dirty=shpSnap()!==SHPCUR.snap;
+  el.innerHTML=`Open: <b>${esc(SHPCUR.name)}</b>${dirty?' <span style="color:var(--warn,#b45309)">· unsaved changes</span>':" · saved"}`;
+}
+function shpRender(){
+  const on=!!(sb&&PROFILE),sel=$("shpSel"),keep=sel.value;
+  sel.innerHTML=SHIPS.length?SHIPS.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}  (${shpWhen(r.updated_at)}${r.updated_by_name?", "+esc(r.updated_by_name):""})</option>`).join("")
+    :`<option value="">${on?"No saved shipments yet":"Sign in to see saved shipments"}</option>`;
+  if(SHIPS.some(r=>r.id===keep))sel.value=keep;else if(SHPCUR&&SHIPS.some(r=>r.id===SHPCUR.id))sel.value=SHPCUR.id;
+  sel.disabled=$("shpOpen").disabled=!SHIPS.length;$("shpSave").disabled=!on;
+  $("shpSave").textContent=shpArm?"Confirm replace":"Save shipment";
+  $("shpManage").hidden=!on||!SHIPS.length;
+  $("shpList").innerHTML=SHIPS.map(r=>`<div class="lib-item"><span>${esc(r.name)} <span class="mono">${shpWhen(r.updated_at)}${r.updated_by_name?" · "+esc(r.updated_by_name):""}</span></span>
+    <span>${shpCanEdit(r)?`<button type="button" class="x" data-shpdel="${esc(r.id)}">${shpDelArm===r.id?"Confirm delete":"Delete"}</button>`:""}</span></div>`).join("");
+  shpStatus();
+}
+async function shpLoad(){
+  if(!sb||!PROFILE){SHIPS=[];shpRender();return}
+  const {data,error}=await sb.from("saved_shipments").select("id,name,created_by,updated_by_name,updated_at").order("name");
+  if(error){SHIPS=[];shpRender();shpMsg(/saved_shipments/.test(error.message||"")?SHP_NO_TABLE:"Couldn't load saved shipments.");return}
+  SHIPS=data;
+  if(SHPCUR&&!SHIPS.some(r=>r.id===SHPCUR.id))SHPCUR=null; // deleted by someone else
+  shpRender();
+}
+function shpApply(saved){
+  const base=JSON.parse(JSON.stringify(EXAMPLE));
+  const s={...base,...saved};
+  if(!Array.isArray(s.packages)||!s.packages.length)s.packages=base.packages;
+  if(!Array.isArray(s.pallets)||!s.pallets.length)s.pallets=base.pallets;
+  state=s;
+  palSeq=1+Math.max(0,...state.pallets.map(p=>parseInt(String(p.id).replace(/\D/g,""),10)||0));
+  init();
+}
+$("shpOpen").addEventListener("click",async()=>{
+  const id=$("shpSel").value;if(!id||!sb)return;
+  const dirty=SHPCUR?shpSnap()!==SHPCUR.snap:shpSnap()!==JSON.stringify(EXAMPLE);
+  if(dirty&&(!SHPCUR||SHPCUR.id!==id)&&$("shpOpen").dataset.arm!==id){
+    $("shpOpen").dataset.arm=id;$("shpOpen").textContent="Open anyway";
+    shpMsg(`${SHPCUR?SHPCUR.name:"The shipment on screen"} has unsaved changes. Save it first, or click Open anyway to replace it.`);return}
+  delete $("shpOpen").dataset.arm;$("shpOpen").textContent="Open";$("shpOpen").disabled=true;
+  try{
+    const {data,error}=await sb.from("saved_shipments").select("id,name,data").eq("id",id).maybeSingle();
+    if(error)throw error;if(!data)throw new Error("it was deleted.");
+    shpApply(data.data&&data.data.state?data.data.state:data.data);
+    SHPCUR={id:data.id,name:data.name,snap:shpSnap()};shpArm=null;$("shpName").value=data.name;
+    shpRender();shpMsg(`Opened ${data.name}. Change anything, then click Save shipment to keep the changes.`);
+  }catch(err){shpMsg("Couldn't open that shipment: "+(err.message||"try again in a moment."));await shpLoad()}
+  finally{$("shpOpen").disabled=!SHIPS.length}
+});
+window.addEventListener("focus",()=>{if(PROFILE&&sb)shpLoad()}); // see shipments colleagues saved meanwhile
+$("shpSel").addEventListener("change",()=>{delete $("shpOpen").dataset.arm;$("shpOpen").textContent="Open"});
+$("shpName").addEventListener("input",()=>{if(shpArm){shpArm=null;shpRender()}});
+$("shpSave").addEventListener("click",async()=>{
+  if(!sb||!PROFILE)return;
+  const name=$("shpName").value.trim();
+  if(!name){shpMsg("Type a name for this shipment, then click Save shipment.");$("shpName").focus();return}
+  if(!shpArm)await shpLoad(); // pick up shipments colleagues saved since the list loaded
+  const ex=SHIPS.find(r=>shpKey(r.name)===shpKey(name));
+  if(ex&&!shpCanEdit(ex)){shpMsg(`${ex.name} was saved by someone else. Only they, a Packaging engineer or an Admin can replace it. Save it under a new name instead.`);return}
+  // replacing a different saved shipment than the one that's open needs a second click
+  if(ex&&(!SHPCUR||SHPCUR.id!==ex.id)&&shpArm!==ex.id){shpArm=ex.id;shpRender();shpMsg(`${ex.name} is already saved. Click Confirm replace to overwrite it, or change the name.`);return}
+  shpArm=null;
+  const who=PROFILE.username||"",now=new Date().toISOString();
+  const row={name,data:{v:1,state:JSON.parse(shpSnap())},updated_by:PROFILE.id,updated_by_name:who,updated_at:now};
+  $("shpSave").disabled=true;
+  try{
+    const q=ex?sb.from("saved_shipments").update(row).eq("id",ex.id).select("id").maybeSingle()
+      :sb.from("saved_shipments").insert({...row,company_id:PROFILE.company_id,created_by:PROFILE.id,created_by_name:who}).select("id").single();
+    const {data,error}=await q;if(error)throw error;if(!data)throw new Error("you don't have permission to change it.");
+    SHPCUR={id:data.id,name,snap:shpSnap()};
+    await shpLoad();shpMsg((ex?"Updated ":"Saved ")+name+". Open it any time from Saved shipments.");
+  }catch(err){shpMsg(/saved_shipments/.test(err.message||"")?SHP_NO_TABLE:/duplicate key/.test(err.message||"")?`Another shipment is already named ${name}. Pick a different name.`:"Couldn't save "+name+": "+(err.message||"try again in a moment."));shpRender()}
+});
+$("shpList").addEventListener("click",async e=>{
+  const id=e.target.dataset.shpdel;if(!id||!sb)return;
+  if(shpDelArm!==id){shpDelArm=id;shpRender();return}
+  shpDelArm=null;const r=SHIPS.find(x=>x.id===id);
+  try{const {data,error}=await sb.from("saved_shipments").delete().eq("id",id).select("id");if(error)throw error;
+    if(!data||!data.length)throw new Error("you don't have permission to delete it.");
+    if(SHPCUR&&SHPCUR.id===id)SHPCUR=null;
+    await shpLoad();shpMsg(`Deleted ${r?r.name:"the shipment"}. What's on screen stays until you change it.`)}
+  catch(err){shpMsg("Couldn't delete that shipment: "+(err.message||"try again in a moment."));shpRender()}
+});
 function init(){syncGlobals();renderPkgs();renderPallets();renderUnits();rerender()}
 function renderUnits(){
   document.querySelectorAll("#unitTabs button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.u===UNITS));
@@ -3745,6 +3855,7 @@ const PAGES={builder:"builderPage",compare:"comparePage",ship:"shipPage",boxes:"
 const PAGE_OK={builder:()=>true,compare:canBoxTools,ship:canBoxTools,boxes:canBoxTools,labels:canLabels,redwood:canManage,parts:()=>true};
 function applyRole(){
   renderLib();
+  SHIPS=[];SHPCUR=null;shpArm=shpDelArm=null;shpLoad();
   LBLIB=[];lbLibStarted=false;lbRenderLib(); // reloads for this account when the label page opens
   RWLIB=[];rwLibStarted=false;rwRenderLib();RWRES=[];rwResStarted=false;rwRenderSaved();
   rpInv.state="idle";rpInv.rows=[]; // the stocked boxes reload for this account when Replacement Part opens
