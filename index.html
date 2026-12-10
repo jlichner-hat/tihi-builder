@@ -712,7 +712,13 @@ const fDims=(a,d=1,sep=" × ")=>a.map(x=>fmtL(x,d)).join(sep)+" "+uL();
 /* ---------- LAYER PATTERN (Ti) ----------
    Recursive guillotine block search: fill a rectangle with blocks of the box in either
    orientation, split at every multiple of the box size, keep the best count. */
+const LAYER_SEARCH_MAX=300; // above this many cases per layer, the mixed-pattern search gets too slow and a plain grid is near-best anyway
 function layerPattern(PL,PW,l,w){
+  if(!(l>0&&w>0))return {n:0,r:[]};
+  const nG=Math.max(Math.floor(PL/l+1e-9)*Math.floor(PW/w+1e-9),Math.floor(PL/w+1e-9)*Math.floor(PW/l+1e-9));
+  if(nG>LAYER_SEARCH_MAX){const [a,b]=Math.floor(PL/l+1e-9)*Math.floor(PW/w+1e-9)>=Math.floor(PL/w+1e-9)*Math.floor(PW/l+1e-9)?[l,w]:[w,l];
+    const nx=Math.floor(PL/a+1e-9),ny=Math.floor(PW/b+1e-9),r=[];
+    for(let i=0;i<nx;i++)for(let j=0;j<ny;j++)r.push({x:i*a,y:j*b,w:a,h:b});return {n:nx*ny,r}}
   const memo=new Map();
   function f(L,W){
     if(L<Math.min(l,w)-1e-9||W<Math.min(l,w)-1e-9) return {n:0,r:[]};
@@ -988,7 +994,8 @@ function resolveQtys(){
   if(!blank.length)return {pkgs:base,fill:null};
   const b0=loadCheck(base),N=Math.max(1,b0.n),split=state.fillSplit==="space"?"space":"even";
   const vol=i=>base[i].L*base[i].W*base[i].H;
-  const fits=q=>{const c=loadCheck(base.map((p,j)=>q[j]===undefined?p:{...p,qty:q[j]}));return c.n<=N&&(c.ok||!b0.ok)};
+  const fixed=base.reduce((a,p)=>a+p.qty,0);
+  const fits=q=>{if(fixed+Object.values(q).reduce((a,v)=>a+v,0)>MAX_TOTAL_QTY)return false;const c=loadCheck(base.map((p,j)=>q[j]===undefined?p:{...p,qty:q[j]}));return c.n<=N&&(c.ok||!b0.ok)};
   const use=blank.filter(i=>vol(i)>0&&fits({[i]:1}));
   const vmax=Math.max(1e-9,...use.map(vol)), w=i=>split==="space"?vmax/vol(i):1;
   const at=k=>{const q={};use.forEach(i=>q[i]=Math.floor(k*w(i)+1e-9));return q};
@@ -1066,7 +1073,10 @@ function syncGlobals(){
 /* ---------- RENDER: drawings ---------- */
 function layerSVG(res,ci){
   const p=res.pallet,oh=res.offset,L=p.L+2*oh,W=p.W+2*oh,pad=2;
-  const rects=res.pat.r.map(r=>`<rect x="${r.x+pad}" y="${r.y+pad}" width="${r.w}" height="${r.h}" fill="${color(ci)}" stroke="var(--panel)" stroke-width=".8"/>`).join("");
+  const rects=res.pat.r.length>ISO_MAX_BOXES // too many to draw one by one: show the covered area as one block
+    ?(()=>{let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;res.pat.r.forEach(q=>{x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x+q.w);y1=Math.max(y1,q.y+q.h)});
+      return `<rect x="${x0+pad}" y="${y0+pad}" width="${x1-x0}" height="${y1-y0}" fill="${color(ci)}" stroke="var(--panel)" stroke-width=".8"/>`})()
+    :res.pat.r.map(r=>`<rect x="${r.x+pad}" y="${r.y+pad}" width="${r.w}" height="${r.h}" fill="${color(ci)}" stroke="var(--panel)" stroke-width=".8"/>`).join("");
   return `<svg viewBox="0 0 ${L+pad*2} ${W+pad*2}" role="img" aria-label="Layer pattern, ${res.ti} packages">
    <rect x="${pad+oh}" y="${pad+oh}" width="${p.L}" height="${p.W}" fill="var(--pallet)" opacity=".35"/>
    <rect x="${pad+oh}" y="${pad+oh}" width="${p.L}" height="${p.W}" fill="none" stroke="var(--pallet)" stroke-width="1"/>
@@ -1086,11 +1096,18 @@ function sideSVG(b,maxH,o=state){
   s+=`<line x1="0" x2="${len+pad*2}" y1="${ly}" y2="${ly}" stroke="var(--warn)" stroke-dasharray="3 2" stroke-width=".8"/>`;
   return `<svg viewBox="0 0 ${len+pad*2} ${vbH}" role="img" aria-label="Side view, ${fmt(b.height,1)} inches tall">${s}</svg>`;
 }
+const ISO_MAX_BOXES=2000; // past this many cartons on one pallet, each layer is drawn as one block so the page stays responsive
 function palletBoxes(b,o=state){
   const pal=b.pallet,oh=o.overhang,Lx=pal.L+2*oh,boxes=[];let z=pal.H;
+  const lump=b.layers.reduce((a,ly)=>a+ly.cases,0)>ISO_MAX_BOXES;
   b.layers.forEach((ly,li)=>{const mir=li%2===1;
+    const one=[];
     ly.res.pat.r.slice(0,ly.cases).forEach(q=>{const x=mir?Lx-q.x-q.w:q.x;
-      boxes.push({x:x-oh,y:q.y-oh,z,w:q.w,h:q.h,d:ly.h,sku:ly.sku.idx})});z+=ly.h});
+      one.push({x:x-oh,y:q.y-oh,z,w:q.w,h:q.h,d:ly.h,sku:ly.sku.idx})});
+    if(lump&&one.length){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;one.forEach(q=>{x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x+q.w);y1=Math.max(y1,q.y+q.h)});
+      boxes.push({x:x0,y:y0,z,w:x1-x0,h:y1-y0,d:ly.h,sku:ly.sku.idx})}
+    else boxes.push(...one);
+    z+=ly.h});
   return boxes;
 }
 function finishedDims(b,o=state){
@@ -1152,7 +1169,11 @@ function groupBuilt(built){const rows=[];
     const sig=b.type+"|"+b.pallet.id+"|"+b.layers.map(l=>l.sku.idx+":"+l.cases).join(",");
     if(sig&&prev&&prev.sig===sig){prev.list.push(b)}else rows.push({sig,list:[b]})}
   return rows}
+const MAX_TOTAL_QTY=1000000; // more than this would build so many pallets and trucks that the page freezes
 function renderResults(){
+  const asked=state.packages.reduce((a,p)=>a+(isFill(p)?0:Math.max(0,Math.floor(num(p.qty))||0)),0);
+  if(asked>MAX_TOTAL_QTY){LAST=null;$("fillBox").hidden=true;
+    $("results").innerHTML=`<div class="alert">That's ${fmt(asked)} cartons in all. The builder plans up to ${fmt(MAX_TOTAL_QTY)} at a time. Lower the quantities and it will update.</div>`;return}
   const Q=resolveQtys();$("fillBox").hidden=!Q.fill;
   if(state.loadMode==="floor"){renderFloor(Q);return}
   const R=plan(Q.pkgs); const TL=loadTruck(R.built); LAST={R,TL,Q,mode:"pallet"};
@@ -1267,7 +1288,8 @@ function wallSVG(f,T,ci){ // one wall seen from the doors, with its footprint fr
   const pad=3,y0=(T.W-f.used)/2,gap=8,fy=pad+T.H+gap;
   const cols=[];for(let i=0;i<f.n1;i++)cols.push({y:y0+i*f.a,w:f.a});for(let i=0;i<f.n2;i++)cols.push({y:y0+f.n1*f.a+i*f.d,w:f.d});
   let s=`<rect x="${pad}" y="${pad}" width="${T.W}" height="${T.H}" fill="var(--truck-floor)" stroke="var(--truck)" stroke-width="2"/>`;
-  cols.forEach(c=>{for(let j=0;j<f.hi;j++)s+=`<rect x="${pad+c.y}" y="${pad+T.H-(j+1)*f.h}" width="${c.w}" height="${f.h}" fill="${color(ci)}" stroke="var(--panel)" stroke-width=".8"/>`});
+  if(cols.length*f.hi>ISO_MAX_BOXES)cols.forEach(c=>{s+=`<rect x="${pad+c.y}" y="${pad+T.H-f.hi*f.h}" width="${c.w}" height="${f.hi*f.h}" fill="${color(ci)}" stroke="var(--panel)" stroke-width=".8"/>`}); // too many to draw one by one: one block per column
+  else cols.forEach(c=>{for(let j=0;j<f.hi;j++)s+=`<rect x="${pad+c.y}" y="${pad+T.H-(j+1)*f.h}" width="${c.w}" height="${f.h}" fill="${color(ci)}" stroke="var(--panel)" stroke-width=".8"/>`});
   if(state.floorGap>0){const ly=pad+state.floorGap;s+=`<line x1="${pad}" x2="${pad+T.W}" y1="${ly}" y2="${ly}" stroke="var(--warn)" stroke-dasharray="3 2" stroke-width=".8"/>`}
   s+=`<rect x="${pad}" y="${fy}" width="${T.W}" height="${f.d}" fill="var(--truck-floor)" stroke="var(--truck)" stroke-width="1.5"/>`;
   f.r.forEach(c=>{s+=`<rect x="${pad+c.y}" y="${fy+c.x}" width="${c.dy}" height="${c.dx}" fill="${color(ci)}" stroke="var(--panel)" stroke-width=".8"/>`});
@@ -1304,7 +1326,7 @@ function floorIsoSVG(T,c,ci){ // cutaway 3D view: near side wall and roof remove
     s+=poly([[b.x,b.y,Z],[X,b.y,Z],[X,Y,Z],[b.x,Y,Z]],fill,st);
     s+=poly([[X,b.y,0],[X,Y,0],[X,Y,Z],[X,b.y,Z]],fill,st)+poly([[X,b.y,0],[X,Y,0],[X,Y,Z],[X,b.y,Z]],"#000",'opacity=".28"');
     s+=poly([[b.x,b.y,0],[X,b.y,0],[X,b.y,Z],[b.x,b.y,Z]],fill,st)+poly([[b.x,b.y,0],[X,b.y,0],[X,b.y,Z],[b.x,b.y,Z]],"#000",'opacity=".12"');
-    if(b.y<=yFront+1e-6)for(let j=1;j<b.n;j++)s+=line([b.x,b.y,j*b.h],[X,b.y,j*b.h],'stroke="rgba(0,0,0,.35)" stroke-width=".4"')});
+    if(b.y<=yFront+1e-6&&b.n<=60)for(let j=1;j<b.n;j++)s+=line([b.x,b.y,j*b.h],[X,b.y,j*b.h],'stroke="rgba(0,0,0,.35)" stroke-width=".4"')});
   s+=line([0,0,0],[L,0,0],wall)+line([L,0,0],[L,W,0],wall)+line([L,W,0],[L,W,H],wall)+line([0,0,H],[0,W,H],wall)+line([0,W,H],[L,W,H],wall)+line([L,W,H],[L,0,H],'stroke="var(--truck)" stroke-dasharray="4 3"')+line([L,0,H],[L,0,0],'stroke="var(--truck)" stroke-dasharray="4 3"');
   const x0=0,x1=L+W*cx,y0=-H-W*cy-16,y1=10;
   s+=`<text x="0" y="${(-H-W*cy-4).toFixed(1)}" font-size="11" fill="var(--muted)" font-family="var(--f-mono)">NOSE</text><text x="${L.toFixed(1)}" y="${(-H-W*cy-4).toFixed(1)}" font-size="11" fill="var(--muted)" font-family="var(--f-mono)" text-anchor="end">DOORS</text>`;
@@ -1565,7 +1587,7 @@ async function buildFloorPdf(){
   pdfFooter(doc,`Ti:Hi Shipment Builder  ·  ${date}`,PW,PH,M);
   return doc;
 }
-const buildReport=()=>LAST&&LAST.mode==="floor"?buildFloorPdf():buildPdf();
+const buildReport=async()=>{if(!LAST)throw new Error("there's no load plan yet. Lower the quantities first.");return LAST.mode==="floor"?buildFloorPdf():buildPdf()};
 window.__tihi_pdf=async()=>(await buildReport()).output("blob");
 /* Download and Print buttons for every PDF report. Print loads the PDF into a hidden frame
    and opens the browser's print dialog; if the browser blocks that, it opens the PDF in a new tab
@@ -3124,17 +3146,17 @@ function rwIsoSVG(C,P,label){
 
 /* --- page --- */
 function rwUnits(){
-  const units=[],bad=[];let wt=0;
+  const units=[],bad=[];let wt=0,total=0;
   rw.rows.forEach((r,k)=>{
     const d=[r.L,r.W,r.H].map(parseDim),q=Math.floor(num(r.qty,0)),w=num(r.wt,0);
     const any=String(r.item).trim()||[r.L,r.W,r.H].some(v=>String(v).trim());
     if(!any||q<=0)return;
     if(d.some(v=>!(v>0))){bad.push(String(r.item).trim()||`Line ${k+1}`);return}
-    for(let i=0;i<q;i++)units.push({k,d});
-    wt+=Math.max(0,w)*q;
+    for(let i=0;i<q&&units.length<=RW_MAX_UNITS;i++)units.push({k,d}); // stop past the limit: a huge quantity would freeze the page
+    total+=q;wt+=Math.max(0,w)*q;
   });
   units.sort((a,b)=>b.d[0]*b.d[1]*b.d[2]-a.d[0]*a.d[1]*a.d[2]||Math.max(...b.d)-Math.max(...a.d)||a.k-b.k);
-  return {units,bad,wt};
+  return {units,bad,wt,total};
 }
 function rwRenderRows(){
   $("rwList").innerHTML=rw.rows.map((r,i)=>`<div class="item rw-row" data-i="${i}">
@@ -3157,8 +3179,8 @@ function rwRun(){
   try{rwCompute();rwRender()}catch(e){$("rwResults").innerHTML=`<div class="alert">Couldn't work out the overpack: ${esc(e.message)}</div>`}
 }
 function rwCompute(){
-  const {units,bad,wt}=rwUnits(),pad=Math.max(0,num(rw.pad,0)),up=!!rw.up,count=+rw.count||5;
-  rwLast={units,bad,wt,pad,up,count,ideal:null,co:[],ul:[],tooMany:units.length>RW_MAX_UNITS};
+  const {units,bad,wt,total}=rwUnits(),pad=Math.max(0,num(rw.pad,0)),up=!!rw.up,count=+rw.count||5;
+  rwLast={units,bad,wt,total,pad,up,count,ideal:null,co:[],ul:[],tooMany:units.length>RW_MAX_UNITS};
   if(!units.length||rwLast.tooMany)return;
   const vol=units.reduce((s,u)=>s+u.d[0]*u.d[1]*u.d[2],0);rwLast.vol=vol;
   const best=rwSmallest(units,up);if(!best)return;
@@ -3194,7 +3216,7 @@ function rwRender(){
     (ul.state==="ok"?`Uline: ${fmt(ul.rows.length)} standard sizes.`:ul.state==="failed"?"The Uline list didn't load.":"Loading the Uline list..."):"Loading box inventory...";
   let h="";
   if(L.bad.length)h+=`<div class="alert">Enter L, W and H for ${L.bad.map(esc).join(", ")}. ${L.bad.length===1?"It is":"They are"} left out until then.</div>`;
-  if(L.tooMany){box.innerHTML=h+`<div class="alert">That's ${fmt(L.units.length)} items. The configurator packs up to ${RW_MAX_UNITS} in one overpack. Lower the quantities, or use the Shipment builder for pallet loads.</div>`;return}
+  if(L.tooMany){box.innerHTML=h+`<div class="alert">That's ${fmt(L.total)} items. The configurator packs up to ${RW_MAX_UNITS} in one overpack. Lower the quantities, or use the Shipment builder for pallet loads.</div>`;return}
   if(!L.units.length){box.innerHTML=h+`<section class="panel"><div class="panel-head"><h2>Overpack</h2></div><p class="hint">Enter the items in the bill of materials, with a size and quantity for each, to see the box they need.</p></section>`;return}
   if(!L.ideal){box.innerHTML=h+`<div class="alert">Couldn't find a way to pack these items.</div>`;return}
   const I=L.ideal,ib=I.box,iv=ib.L*ib.W*ib.H,pick=rwPick();
@@ -3542,16 +3564,17 @@ async function rpLoadInv(){
   if(rpStarted)rpRun();
 }
 function rpUnits(){
-  const units=[],bad=[];
+  const units=[],bad=[];let total=0;
   rp.rows.forEach((r,k)=>{
     const d=[r.L,r.W,r.H].map(parseDim),q=Math.floor(num(r.qty,0));
     const any=[r.L,r.W,r.H].some(v=>String(v).trim());
     if(!any||q<=0)return;
     if(d.some(v=>!(v>0))){bad.push(`Part ${k+1}`);return}
-    for(let i=0;i<q;i++)units.push({k,d});
+    for(let i=0;i<q&&units.length<=RP_MAX_UNITS;i++)units.push({k,d}); // stop past the limit: a huge quantity would freeze the page
+    total+=q;
   });
   units.sort((a,b)=>b.d[0]*b.d[1]*b.d[2]-a.d[0]*a.d[1]*a.d[2]||Math.max(...b.d)-Math.max(...a.d)||a.k-b.k);
-  return {units,bad};
+  return {units,bad,total};
 }
 function rpRenderRows(){
   $("rpList").innerHTML=rp.rows.map((r,i)=>`<div class="item rp-row" data-i="${i}">
@@ -3575,8 +3598,8 @@ function rpRun(){
 function rpCompute(){
   const count=+rp.count||5;
   if(rp.mode==="vol"){rpLast=null;return}
-  const {units,bad}=rpUnits(),pad=Math.max(0,num(rp.pad,0)),up=!!rp.up;
-  rpLast={units,bad,pad,up,count,ideal:null,fits:[],tooMany:units.length>RP_MAX_UNITS};
+  const {units,bad,total}=rpUnits(),pad=Math.max(0,num(rp.pad,0)),up=!!rp.up;
+  rpLast={units,bad,total,pad,up,count,ideal:null,fits:[],tooMany:units.length>RP_MAX_UNITS};
   if(!units.length||rpLast.tooMany)return;
   const vol=units.reduce((s,u)=>s+u.d[0]*u.d[1]*u.d[2],0);rpLast.vol=vol;
   const best=rwSmallest(units,up);if(!best)return;
@@ -3596,7 +3619,7 @@ function rpRender(){
   const box=$("rpResults"),L=rpLast;if(!L)return;
   let h="";
   if(L.bad.length)h+=`<div class="alert">Enter L, W and H for ${L.bad.map(esc).join(", ")}. ${L.bad.length===1?"It is":"They are"} left out until then.</div>`;
-  if(L.tooMany){box.innerHTML=h+`<div class="alert">That's ${fmt(L.units.length)} parts. This page packs up to ${RP_MAX_UNITS} in one box. Lower the quantities, or use the Shipment builder for pallet loads.</div>`;return}
+  if(L.tooMany){box.innerHTML=h+`<div class="alert">That's ${fmt(L.total)} parts. This page packs up to ${RP_MAX_UNITS} in one box. Lower the quantities, or use the Shipment builder for pallet loads.</div>`;return}
   if(!L.units.length){box.innerHTML=h+`<section class="panel"><div class="panel-head"><h2>Box</h2></div><p class="hint">Enter each part's size and quantity to see the stocked box it needs.</p></section>`;return}
   if(!L.ideal){box.innerHTML=h+`<div class="alert">Couldn't find a way to pack these parts.</div>`;return}
   const I=L.ideal,ib=I.box,iv=ib.L*ib.W*ib.H,b0=L.fits[0],nItems=new Set(L.units.map(u=>u.k)).size;
