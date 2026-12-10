@@ -8,7 +8,7 @@ Pallet and truck load planner with company accounts. It's a static site (`index.
 - Personal email domains (gmail.com, yahoo.com, ...) are refused, because they can't identify a company. The list is in the `blocked_domains` table.
 - A **site admin** (you) approves each new company from the **Approve companies** button. Until then, its users see a "waiting for approval" screen.
 - Saved items (name, L × W × H, weight) belong to one company. Database row level security makes other companies' items unreadable, even to someone calling the API directly.
-- **Roles** decide which pages someone sees. **User** (the default for new sign-ups): Shipment builder only. **Packaging engineer**: also Compare box sizes, Shipping Comparison, Box finder and Multi box label. **Admin** (the company's first sign-up): every page, including **Redwood**, plus the **Admin** button, where they set the role of anyone in their company. Site admins can set anyone's role. Roles are changed through a database function that checks the caller is an admin, so people can't promote themselves.
+- **Roles** decide which pages someone sees. **User** (the default for new sign-ups): Shipment builder and Replacement Part. **Mfg-eng**: what Users see plus Multi box label. **Packaging engineer**: also Compare box sizes, Shipping Comparison, Box finder and Multi box label. **Admin** (the company's first sign-up): every page, including **Redwood**, plus the **Admin** button, where they set the role of anyone in their company. Site admins can set anyone's role. Roles are changed through a database function that checks the caller is an admin, so people can't promote themselves.
 - The box inventory reaches the browser only through the `box-inventory` Supabase function, which checks the viewer's role first. The sheet's link is a Supabase secret, so it isn't in this repo or the page.
 - **Deactivate accounts:** in **Admin > Users**, the Account column has **Deactivate** and **Reactivate** buttons (company Admins for their own company, site admins for everyone; nobody can deactivate themselves, and only a site admin can deactivate another site admin). A deactivated account is blocked by the database itself: it gets no access to the company's saved items, label items, Redwood results, coworkers, roles or the box inventory, and its sign-in is banned so it can't sign in again. Its profile and everything it saved stay as they were, and Reactivate turns it back on. On an existing database, run `supabase/deactivate-users.sql` once, then redeploy the `box-inventory` function.
 - Users sign in with their email and password. Passwords are stored and hashed by Supabase Auth and never touch this site's tables.
@@ -54,6 +54,7 @@ Under "Use a different list" on the page, someone can still paste a different li
 - `supabase/redwood-results.sql`: adds the Redwood saved results table, for a database set up before it
 - `google/add-box.gs`: Apps Script that adds a box row to the inventory sheet
 - `supabase/saved-items-roles.sql`: limits changing and deleting saved items to Packaging engineers and Admins, for a database set up before that rule
+- `supabase/mfg-eng-role.sql`: adds the Mfg-eng role to an existing database
 - `supabase/roles.sql`: adds the Packaging engineer role and role changes to a database set up before roles existed
 
 ## Adding boxes to the sheet

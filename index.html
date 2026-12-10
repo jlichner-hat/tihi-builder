@@ -212,7 +212,7 @@ th.opt{text-align:right}
     <div class="row r2"><label for="userSearch">Search users<input id="userSearch" type="search" placeholder="Name, email or company"></label>
       <label for="userCompany">Company<select id="userCompany"><option value="">All companies</option></select></label></div>
     <p id="userCount" class="hint"></p>
-    <p class="hint">Admins manage roles and see every page. Packaging engineers also see Compare box sizes, Shipping Comparison and Box finder. Users see the Shipment builder only. Deactivating an account blocks it from signing in or using the app and keeps everything it saved.</p>
+    <p class="hint">Admins manage roles and see every page. Packaging engineers also see Compare box sizes, Shipping Comparison, Box finder and Multi box label. Mfg-eng sees what Users see plus Multi box label. Users see the Shipment builder and Replacement Part. Deactivating an account blocks it from signing in or using the app and keeps everything it saved.</p>
     <p id="roleMsg" class="hint" role="status" hidden></p>
     <div class="tablewrap"><table><thead><tr><th>Username</th><th>Email</th><th>Company</th><th>Role</th><th>Joined</th><th>Account</th></tr></thead><tbody id="userRows"></tbody></table></div>
   </div>
@@ -1743,13 +1743,14 @@ function renderUsers(){
     <td>${roleCell(u)}</td><td class="mono">${new Date(u.created_at).toLocaleDateString()}</td><td>${activeCell(u)}</td></tr>`).join("")
     :`<tr><td colspan="6" class="hint">No users match.</td></tr>`;
 }
-/* Roles: User (member) sees the Shipment builder; Packaging engineer (engineer) also sees
+/* Roles: User (member) sees the Shipment builder; Mfg-eng (mfg_eng) also sees Multi box label; Packaging engineer (engineer) also sees
    Compare box sizes, Shipping Comparison and Box finder; Admin (company_admin) sees everything and sets roles.
    Site admins (app_admins) can do everything for every company. */
-const ROLES=[["member","User"],["engineer","Packaging engineer"],["company_admin","Admin"]];
+const ROLES=[["member","User"],["mfg_eng","Mfg-eng"],["engineer","Packaging engineer"],["company_admin","Admin"]];
 const roleName=r=>(ROLES.find(x=>x[0]===r)||[,"User"])[1];
 function canManage(){return IS_ADMIN||(!!PROFILE&&PROFILE.role==="company_admin")}
 function canBoxTools(){return IS_ADMIN||(!!PROFILE&&(PROFILE.role==="company_admin"||PROFILE.role==="engineer"))}
+function canLabels(){return canBoxTools()||(!!PROFILE&&PROFILE.role==="mfg_eng")}
 function roleCell(u){
   const editable=canManage()&&u.id!==PROFILE.id&&(IS_ADMIN||u.company_id===PROFILE.company_id);
   if(!editable)return esc(roleName(u.role));
@@ -3707,7 +3708,7 @@ rpSetMode(rp.mode);rpRenderRows();rpCalcRender();
 
 /* ---------- PAGES ---------- */
 const PAGES={builder:"builderPage",compare:"comparePage",ship:"shipPage",boxes:"boxesPage",labels:"labelsPage",redwood:"redwoodPage",parts:"partsPage"};
-const PAGE_OK={builder:()=>true,compare:canBoxTools,ship:canBoxTools,boxes:canBoxTools,labels:canBoxTools,redwood:canManage,parts:()=>true};
+const PAGE_OK={builder:()=>true,compare:canBoxTools,ship:canBoxTools,boxes:canBoxTools,labels:canLabels,redwood:canManage,parts:()=>true};
 function applyRole(){
   renderLib();
   LBLIB=[];lbLibStarted=false;lbRenderLib(); // reloads for this account when the label page opens
