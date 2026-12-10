@@ -17,7 +17,7 @@ create table if not exists public.profiles (
   username extensions.citext not null unique check (char_length(username) between 3 and 40),
   email extensions.citext not null,
   company_id uuid not null references public.companies(id) on delete cascade,
-  role text not null default 'member' check (role in ('member','engineer','company_admin')),
+  role text not null default 'member' check (role in ('member','mfg_eng','engineer','company_admin')),
   created_at timestamptz not null default now()
 );
 
@@ -167,13 +167,13 @@ revoke execute on function public.set_company_status(uuid, text) from public, an
 grant execute on function public.set_company_status(uuid, text) to authenticated;
 revoke execute on function public.can_manage_items() from public, anon;
 grant execute on function public.can_manage_items() to authenticated;
--- Admins set roles: User (member), Packaging engineer (engineer), Admin (company_admin).
+-- Admins set roles: User (member), Mfg-eng (mfg_eng), Packaging engineer (engineer), Admin (company_admin).
 create or replace function public.set_user_role(uid uuid, new_role text) returns void
 language plpgsql security definer set search_path = public, extensions as $$
 declare
   target_company uuid;
 begin
-  if new_role not in ('member','engineer','company_admin') then raise exception 'Unknown role.'; end if;
+  if new_role not in ('member','mfg_eng','engineer','company_admin') then raise exception 'Unknown role.'; end if;
   select company_id into target_company from public.profiles where id = uid;
   if target_company is null then raise exception 'That user wasn''t found.'; end if;
   if not public.is_app_admin() then
