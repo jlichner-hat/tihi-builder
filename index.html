@@ -229,7 +229,7 @@ th.opt{text-align:right}
   <button type="button" data-page="compare" aria-pressed="false" hidden>Compare box sizes</button>
   <button type="button" data-page="ship" aria-pressed="false" hidden>Shipping Comparison</button>
   <button type="button" data-page="labels" aria-pressed="false" hidden>Multi box label</button>
-  <button type="button" data-page="ef008" aria-pressed="false" hidden>EF-008 Packaging Plan</button>
+  <button type="button" data-page="ef008" aria-pressed="false" hidden>Vendor packaging plans</button>
 </nav>
 <div id="builderPage" class="col" style="gap:20px">
 <header>
@@ -685,7 +685,7 @@ th.opt{text-align:right}
 <div id="ef008Page" class="col" style="gap:20px" hidden>
 <header>
   <div>
-    <h1>EF-008 Packaging Plan</h1>
+    <h1>Vendor packaging plans</h1>
     <p class="sub" id="efSub"></p>
   </div>
   <div class="hdr-actions" id="efHdrActions" hidden><button id="efPdfPrint" type="button">Print report</button><button id="efPdfBtn" class="primary" type="button">Download PDF report</button></div>
@@ -4254,7 +4254,7 @@ function applyRole(){
   RWLIB=[];rwLibStarted=false;rwRenderLib();RWRES=[];rwResStarted=false;rwRenderSaved();
   rpInv.state="idle";rpInv.rows=[]; // the stocked boxes reload for this account when Replacement Part opens
   Object.assign(EF,{list:[],loaded:false,cur:null,w:null,files:[],newOpen:false,dirty:false,arm:""}); // EF-008 reloads for this account
-  document.querySelector('.pagenav [data-page="ef008"]').textContent=IS_ADMIN?"EF-008 Plans":"EF-008 Packaging Plan";
+  document.querySelector('.pagenav [data-page="ef008"]').textContent="Vendor packaging plans";
   document.querySelectorAll(".pagenav button").forEach(b=>b.hidden=!PAGE_OK[b.dataset.page]());
   // show the page tabs whenever this role can open more than the builder
   document.querySelector(".pagenav").hidden=Object.keys(PAGE_OK).filter(k=>PAGE_OK[k]()).length<2;
