@@ -3890,7 +3890,10 @@ const EF_LABEL={
 const EF_LABEL_STD=["Arial font on every label","Item text is 20 pt or larger and description text is 14 pt or larger","No text on the label is smaller than 9 pt","White background; text, numbers, barcodes, picture and QR code are black","Labels are self-adhering and on every carton, including inner cartons and bags in master packaging","Label passed the Scuff & Smear test (ASTM D5264 / ISO 15184)","Label stays durable and readable after 90 days of transport exposure"];
 const EF_DECL=["No EPS or EPE foam, packing peanuts, shredded paper, newspaper or staples are used","No PVC, formaldehyde or toxic heavy metals, and nothing on the ILFI Red List","Dissimilar materials can be separated by source (for example, no PE film laminated to paper)","Pallets are wood or wood composite, heat treated, debarked and ISPM 15 marked","Product stays within 3 in of all four pallet sides and does not overhang","Heaviest and largest items are on the bottom; load is stacked neatly","Banding (two or more bands) does not block the forklift openings; no steel banding without HAT approval","Pallet load is secured with clear film or plastic banding","Cartons are H-taped and closed without staples"];
 const EF_TESTS=[["","Not yet chosen"],["ista1a","ISTA 1A (150 lb / 68 kg or less)"],["ista3a","ISTA 3A (parcel delivery, 150 lb or less)"],["ista6fedex","ISTA 6-FEDEX-A (FedEx, up to 150 lb)"]];
-const EF={list:[],loaded:false,loading:false,cur:null,w:null,files:[],edit:false,filter:"submitted",newOpen:false,arm:"",dirty:false};
+const EF={list:[],loaded:false,loading:false,cur:null,w:null,files:[],edit:false,filter:"submitted",newOpen:false,arm:"",dirty:false,preview:false,pv:null};
+/* Preview as vendor (site admins): the vendor screens with a plan kept only in this browser tab. Nothing is saved or uploaded. */
+const efAdmin=()=>IS_ADMIN&&!EF.preview,efVendor=()=>isVendorUser()||EF.preview;
+const efPvBanner=()=>EF.preview?`<div class="msg ok" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Preview as vendor.</b> This is what a vendor sees. Nothing you enter is saved, uploaded or sent.</span><button type="button" data-efa="pvexit">Exit preview</button></div>`:"";
 const efBlank=()=>({
   item:{desc:"",category:"",po:"",rev:"",qtyPerCarton:"",origin:"USA"},
   bom:[{type:"corrugated",desc:"",mat:"",L:"",W:"",H:"",rec:"",sup:""}],
@@ -4034,21 +4037,22 @@ function efFormHtml(){
   </fieldset>`;
 }
 function efListHtml(){
-  const admin=IS_ADMIN,vendor=isVendorUser();
+  const admin=efAdmin(),vendor=efVendor();
   const head=admin?`<div class="panel-head"><h2>Submitted plans</h2><label style="flex-direction:row;align-items:center;gap:8px">Show
-      <select id="efFilter" style="width:auto">${[["submitted","Waiting for review"],["changes_requested","Changes requested"],["approved","Approved"],["rejected","Rejected"],["all","All"]].map(([v,t])=>`<option value="${v}"${EF.filter===v?" selected":""}>${t}</option>`).join("")}</select></label></div>`
+      <select id="efFilter" style="width:auto">${[["submitted","Waiting for review"],["changes_requested","Changes requested"],["approved","Approved"],["rejected","Rejected"],["all","All"]].map(([v,t])=>`<option value="${v}"${EF.filter===v?" selected":""}>${t}</option>`).join("")}</select></label><button type="button" data-efa="pvstart">Preview as vendor</button></div>`
     :`<div class="panel-head"><h2>My packaging plans</h2><button type="button" class="primary" data-efa="newform">New packaging plan</button></div>`;
   const newForm=vendor&&EF.newOpen?`<div class="item"><h3>Start a plan</h3>
       <div class="row r2"><label>Plan title<input id="efNewTitle" maxlength="160" placeholder="e.g. E5 pole, packaging plan" autocomplete="off"></label><label>HAT part number (if known)<input id="efNewPart" maxlength="80" autocomplete="off"></label></div>
       <div class="row r2"><label>Contact name<input id="efNewName" maxlength="120" value="${esc(PROFILE.username||"")}" autocomplete="off"></label><label>Contact email (the approval is sent here)<input id="efNewEmail" type="email" maxlength="200" value="${esc(PROFILE.email||"")}" autocomplete="off"></label></div>
       <div class="hdr-actions"><button type="button" class="primary" data-efa="create">Start plan</button><button type="button" data-efa="newcancel">Cancel</button></div></div>`:"";
-  const rows=EF.list.length?EF.list.map(r=>`<tr><td>${esc(r.title)}</td>${admin?`<td>${esc(r.companies?r.companies.name:"")}</td>`:""}<td class="mono">${esc(r.part_number||"")}</td><td>${efPill(r.status)}</td>
+  const list=EF.preview?(EF.pv?[EF.pv]:[]):EF.list;
+  const rows=list.length?list.map(r=>`<tr><td>${esc(r.title)}</td>${admin?`<td>${esc(r.companies?r.companies.name:"")}</td>`:""}<td class="mono">${esc(r.part_number||"")}</td><td>${efPill(r.status)}</td>
       <td class="mono">${efDate(admin?r.submitted_at:r.updated_at)}</td><td><button type="button" data-efa="open" data-id="${r.id}">${admin?"Review":"Open"}</button></td></tr>`).join("")
     :`<tr><td colspan="${admin?6:5}" class="hint">${admin?"No plans match.":"No plans yet. Click New packaging plan to start one."}</td></tr>`;
   return `<section class="panel">${head}${newForm}<div class="tablewrap"><table><thead><tr><th>Plan</th>${admin?"<th>Vendor</th>":""}<th>Part number</th><th>Status</th><th>${admin?"Submitted":"Updated"}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 function efOpenHtml(){
-  const s=EF.cur,admin=IS_ADMIN,e=EF.edit;
+  const s=EF.cur,admin=efAdmin(),e=EF.edit;
   const co=s.companies?s.companies.name:"";
   const note=s.review_comment&&s.status!=="submitted"&&s.status!=="draft"?`<div class="msg ${s.status==="approved"?"ok":"err"}"><b>${esc(EF_STATUS[s.status])}${s.reviewed_at?" on "+efDate(s.reviewed_at):""}.</b> ${esc(s.review_comment)}</div>`:
     s.status==="approved"?`<div class="msg ok"><b>Approved${s.reviewed_at?" on "+efDate(s.reviewed_at):""}.</b></div>`:"";
@@ -4071,14 +4075,14 @@ function efOpenHtml(){
 }
 function efRender(){
   const keep=window.scrollY,b=$("efBody");
-  b.innerHTML=EF.cur&&EF.w?efOpenHtml():efListHtml();
+  b.innerHTML=efPvBanner()+(EF.cur&&EF.w?efOpenHtml():efListHtml());
   $("efHdrActions").hidden=!(EF.cur&&EF.w);
-  $("efSub").textContent=IS_ADMIN?"Packaging plans sent in by vendors. Open one to review it, then approve it, ask for changes or reject it."
+  $("efSub").textContent=efAdmin()?"Packaging plans sent in by vendors. Open one to review it, then approve it, ask for changes or reject it."
     :"Enter your packaging plan for HAT. Save a draft any time, upload your documents, then submit it for review. HAT emails you when it is approved.";
   window.scrollTo(0,keep);
 }
 async function efLoadList(){
-  if(!sb||!PROFILE||EF.loading)return;
+  if(!sb||!PROFILE||EF.loading||EF.preview)return;
   EF.loading=true;
   let q=sb.from("ef008_submissions").select("id,company_id,status,title,part_number,contact_name,contact_email,submitted_at,updated_at,reviewed_at,companies(name)").order("updated_at",{ascending:false}).limit(200);
   if(IS_ADMIN&&EF.filter!=="all")q=q.eq("status",EF.filter);
@@ -4087,7 +4091,12 @@ async function efLoadList(){
   EF.list=data;EF.loaded=true;if(!EF.cur)efRender();
 }
 function efPage(){efMsg("");if(!EF.loaded)efLoadList();efRender()}
+function efPvOpen(){
+  const s=EF.pv;EF.cur=s;EF.w=JSON.parse(JSON.stringify(s.w));EF.files=s.files.slice();EF.dirty=false;EF.arm="";
+  EF.edit=s.status==="draft"||s.status==="changes_requested";efMsg("");efRender();window.scrollTo(0,0);
+}
 async function efOpen(id){
+  if(EF.preview)return efPvOpen();
   const [r,f]=await Promise.all([sb.from("ef008_submissions").select("*,companies(name)").eq("id",id).single(),
     sb.from("ef008_files").select("*").eq("submission_id",id).order("created_at")]);
   if(r.error||f.error){efMsg("Couldn't open that plan: "+((r.error||f.error).message),"err");return}
@@ -4104,6 +4113,7 @@ async function efSave(extra){
   const row={title:w.meta.title.trim(),part_number:w.meta.part_number.trim()||null,contact_name:w.meta.contact_name.trim()||null,contact_email:w.meta.contact_email.trim(),data:w.d,...(extra||{})};
   if(!row.title)throw new Error("Give the plan a title.");
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.contact_email))throw new Error("Enter a valid contact email.");
+  if(EF.preview){const now=new Date().toISOString();Object.assign(s,row,{updated_at:now},row.status==="submitted"?{submitted_at:now}:{});s.w=JSON.parse(JSON.stringify(w));s.files=EF.files.slice();EF.dirty=false;return}
   const {data,error}=await sb.from("ef008_submissions").update(row).eq("id",s.id).select("*,companies(name)").single();
   if(error)throw error;
   EF.cur=data;EF.dirty=false;
@@ -4116,6 +4126,7 @@ async function efUpload(){
   const file=$("efFile").files[0],kind=$("efKind").value;
   if(!file)return efMsg("Choose a file first.","err");
   if(file.size>20*1024*1024)return efMsg("That file is over 20 MB. Please send a smaller one.","err");
+  if(EF.preview){EF.files.push({id:crypto.randomUUID(),kind,file_name:file.name.slice(0,200),size_bytes:file.size});$("efFiles").innerHTML=efFilesHtml();$("efChecks").innerHTML=efChecksHtml();return efMsg(file.name+" added (preview: not uploaded).","ok")}
   const s=EF.cur,path=`${s.company_id}/${s.id}/${crypto.randomUUID()}-${file.name.replace(/[^A-Za-z0-9._-]+/g,"_").slice(-80)}`;
   efMsg("Uploading...");
   const up=await sb.storage.from("ef008").upload(path,file,{contentType:file.type||undefined});
@@ -4126,6 +4137,7 @@ async function efUpload(){
 }
 async function efDownload(id){
   const f=EF.files.find(x=>x.id===id);if(!f)return;
+  if(EF.preview)return efMsg("Preview: files are not uploaded, so there is nothing to download.","ok");
   const {data,error}=await sb.storage.from("ef008").createSignedUrl(f.storage_path,120,{download:f.file_name});
   if(error)return efMsg("Couldn't open that file: "+error.message,"err");
   const a=document.createElement("a");a.href=data.signedUrl;a.download=f.file_name;document.body.appendChild(a);a.click();a.remove();
@@ -4162,14 +4174,19 @@ $("efBody").addEventListener("change",e=>{
 $("efBody").addEventListener("click",async e=>{
   const b=e.target.closest("[data-efa]");if(!b||b.disabled)return;const a=b.dataset.efa;
   const busy=async fn=>{b.disabled=true;try{await fn()}catch(err){efMsg(await efErr(err),"err")}finally{b.disabled=false}};
+  if(a==="pvstart"){if(EF.dirty&&!confirm("You have changes that aren't saved. Leave without saving?"))return;Object.assign(EF,{preview:true,pv:null,cur:null,w:null,files:[],newOpen:false,dirty:false,arm:""});efMsg("");efRender();window.scrollTo(0,0);return}
+  if(a==="pvexit"){Object.assign(EF,{preview:false,pv:null,cur:null,w:null,files:[],newOpen:false,dirty:false,arm:"",loaded:false});efMsg("");efLoadList();efRender();window.scrollTo(0,0);return}
   if(a==="newform"){EF.newOpen=true;efRender();return}
   if(a==="newcancel"){EF.newOpen=false;efRender();return}
   if(a==="open")return busy(()=>efOpen(b.dataset.id));
-  if(a==="back"){if(EF.dirty&&!confirm("You have changes that aren't saved. Leave without saving?"))return;EF.cur=null;EF.w=null;EF.files=[];EF.dirty=false;EF.arm="";EF.loaded=false;efMsg("");efLoadList();efRender();return}
+  if(a==="back"){if(EF.dirty&&!confirm("You have changes that aren't saved. Leave without saving?"))return;EF.cur=null;EF.w=null;EF.files=[];EF.dirty=false;EF.arm="";EF.loaded=false;efMsg("");if(!EF.preview)efLoadList();efRender();return}
   if(a==="create")return busy(async()=>{
     const title=$("efNewTitle").value.trim(),email=$("efNewEmail").value.trim();
     if(!title)return efMsg("Give the plan a title.","err");
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return efMsg("Enter a valid contact email.","err");
+    if(EF.preview){const m={title,part_number:$("efNewPart").value.trim(),contact_name:$("efNewName").value.trim(),contact_email:email},now=new Date().toISOString();
+      EF.pv={id:"preview",company_id:null,status:"draft",...m,part_number:m.part_number||null,updated_at:now,companies:{name:"Preview vendor"},w:{meta:m,d:efBlank()},files:[]};
+      EF.newOpen=false;efPvOpen();return efMsg("Plan started. Fill it in and save a draft any time.","ok")}
     const {data,error}=await sb.from("ef008_submissions").insert({company_id:PROFILE.company_id,created_by:PROFILE.id,created_by_name:PROFILE.username,status:"draft",
       title,part_number:$("efNewPart").value.trim()||null,contact_name:$("efNewName").value.trim()||null,contact_email:email,data:efBlank()}).select("id").single();
     if(error)return efMsg("Couldn't start the plan: "+error.message,"err");
@@ -4188,6 +4205,7 @@ $("efBody").addEventListener("click",async e=>{
   if(a==="dl")return busy(()=>efDownload(b.dataset.id));
   if(a==="delfile")return busy(async()=>{
     const f=EF.files.find(x=>x.id===b.dataset.id);if(!f)return;
+    if(EF.preview){EF.files=EF.files.filter(x=>x.id!==f.id);$("efFiles").innerHTML=efFilesHtml();$("efChecks").innerHTML=efChecksHtml();return efMsg("File removed.","ok")}
     const {error}=await sb.from("ef008_files").delete().eq("id",f.id);if(error)throw error;
     await sb.storage.from("ef008").remove([f.storage_path]);
     EF.files=EF.files.filter(x=>x.id!==f.id);$("efFiles").innerHTML=efFilesHtml();$("efChecks").innerHTML=efChecksHtml();efMsg("File removed.","ok")});
@@ -4253,7 +4271,7 @@ function applyRole(){
   LBLIB=[];lbLibStarted=false;lbRenderLib(); // reloads for this account when the label page opens
   RWLIB=[];rwLibStarted=false;rwRenderLib();RWRES=[];rwResStarted=false;rwRenderSaved();
   rpInv.state="idle";rpInv.rows=[]; // the stocked boxes reload for this account when Replacement Part opens
-  Object.assign(EF,{list:[],loaded:false,cur:null,w:null,files:[],newOpen:false,dirty:false,arm:""}); // EF-008 reloads for this account
+  Object.assign(EF,{list:[],loaded:false,cur:null,w:null,files:[],newOpen:false,dirty:false,arm:"",preview:false,pv:null}); // EF-008 reloads for this account
   document.querySelector('.pagenav [data-page="ef008"]').textContent="Vendor packaging plans";
   document.querySelectorAll(".pagenav button").forEach(b=>b.hidden=!PAGE_OK[b.dataset.page]());
   // show the page tabs whenever this role can open more than the builder
