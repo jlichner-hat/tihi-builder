@@ -3879,7 +3879,10 @@ const EF_COMP=[["corrugated","Corrugated carton"],["pad","Pad (ECT-29 corrugated
 const EF_MINREC={corrugated:40,pulp_tray:60,bubble_wrap:10,plastic_tray:20}; // minimum recycled content, % (ES-015 section 6)
 const EF_PROHIB=/\b(eps|expanded\s+polystyrene|styrofoam|epe|expanded\s+polyethylene|packing\s+peanuts?|peanuts?|shredded\s+paper|newspaper|staples?|pvc|polyvinyl\s+chloride|formaldehyde)\b/i;
 const EF_MAX_CARTON_LB=50,EF_MAX_PALLET_IN=48,EF_MAX_PALLET_LB=1500;
-const EF_PALLETS=[["gma","48 x 40 in stringer (GMA)"],["eur2","EUR-2 1200 x 1000 mm block"],["eur3","EUR-3 1000 x 1200 mm block"],["other","Other (needs HAT approval)"]];
+const EF_PALLETS=[["gma","Pallet: 48 x 40 in stringer (GMA)"],["eur2","Pallet: EUR-2 1200 x 1000 mm block"],["eur3","Pallet: EUR-3 1000 x 1200 mm block"],["other","Pallet: other size (needs HAT approval)"],
+  ["floor:c20","Floor loaded: 20 ft container"],["floor:c40","Floor loaded: 40 ft container"],["floor:c40hc","Floor loaded: 40 ft high cube container"],
+  ["floor:c45hc","Floor loaded: 45 ft high cube container"],["floor:c53","Floor loaded: 53 ft domestic container"],["floor:53","Floor loaded: 53 ft dry van trailer"]];
+const efIsFloor=k=>/^floor:/.test(k||"");
 const EF_KINDS=[["spec_sheet","Packaging spec sheet"],["material_compliance","Material compliance (RoHS, REACH, Red List)"],["sustainability","Sustainability / recycled content"],["test_report","Test report (ISTA, edge crush, compression, scuff)"],["label_artwork","Label design / artwork"],["other","Other"]];
 const EF_STATUS={draft:"Draft",submitted:"Waiting for review",changes_requested:"Changes requested",approved:"Approved",rejected:"Rejected"};
 const EF_LABEL_BASE=["Item, with a scannable Code 39 barcode","Item QR code, 29 x 29 mm or larger","Item description","Lot # or Job #, as text and Code 39","PO number, as text and Code 39","PO line number, as text and Code 39","Qty per carton","Revision","Supplier / factory number","PO release no. (blanket orders only)","Date of manufacture","Country of origin","Weight in lb"];
@@ -3898,7 +3901,7 @@ const efBlank=()=>({
   item:{desc:"",category:"",po:"",rev:"",qtyPerCarton:"",origin:"USA"},
   bom:[{type:"corrugated",desc:"",mat:"",L:"",W:"",H:"",rec:"",sup:""}],
   carton:{type:"RSC",L:"",W:"",H:"",lb:"",ect:"",teamLift:false,notes:""},
-  pallet:{kind:"gma",ti:"",hi:"",deckIn:"5.5",tareLb:"",notes:""},
+  pallet:{kind:"gma",ti:"",hi:"",deckIn:"5.5",tareLb:"",L:"",W:"",notes:""},
   label:{cat:"",fields:{},std:{}},
   test:{std:"",result:"",notes:""},
   decl:{},notes:""});
@@ -3936,7 +3939,7 @@ function efAnalyze(w,files){
     add(hasFile("test_report")?"warn":"err",`Board is ECT ${efFmt(ect,0)}, below the ECT ${sugEct} that ES-015 suggests for ${us?"U.S.":"non-U.S."} sources. ${hasFile("test_report")?"Make sure the uploaded test report covers this board (ISTA, edge crush, compression).":"Upload a passing test report (ISTA, edge crush, compression) for this board."}`)}
   else if(!isFinite(ect)&&d.bom.some(r=>r.type==="corrugated"))add("warn",`Enter the carton's board ECT rating. ES-015 suggests ECT ${sugEct}.`);
   const p=d.pallet,ti=efNum(p.ti),hi=efNum(p.hi),deck=isFinite(efNum(p.deckIn))?efNum(p.deckIn):5.5,tare=isFinite(efNum(p.tareLb))?efNum(p.tareLb):0;
-  const per=ti>0&&hi>0?ti*hi:NaN,height=hi>0&&cH>0?deck+hi*cH:NaN,weight=isFinite(per)&&cLb>0?per*cLb+tare:NaN;
+  const fl=efIsFloor(p.kind),per=ti>0&&hi>0?ti*hi:NaN,height=!fl&&hi>0&&cH>0?deck+hi*cH:NaN,weight=!fl&&isFinite(per)&&cLb>0?per*cLb+tare:NaN;
   if(height>EF_MAX_PALLET_IN)add("err",`Estimated pallet height ${efFmt(height)} in is over the ${EF_MAX_PALLET_IN} in maximum (ES-015 section 11).`);
   if(weight>EF_MAX_PALLET_LB)add("err",`Estimated pallet weight ${efFmt(weight,0)} lb is over the ${efFmt(EF_MAX_PALLET_LB,0)} lb maximum.`);
   if(p.kind==="other")add("warn","A pallet other than 48 x 40 stringer, EUR-2 or EUR-3 needs approval from HAT.");
@@ -3962,14 +3965,14 @@ function efMissing(w,files){
   if(!d.bom.some(r=>String(r.desc).trim()))m.push("At least one packaging component in the bill of materials");
   if(!(pos(d.carton.L)&&pos(d.carton.W)&&pos(d.carton.H)))m.push("Carton length, width and height");
   if(!pos(d.carton.lb))m.push("Packed carton weight");
-  if(!(pos(d.pallet.ti)&&pos(d.pallet.hi)))m.push("Proposed Ti and Hi");
+  if(!(pos(d.pallet.ti)&&pos(d.pallet.hi)))m.push("A pallet or container that the carton fits (the Ti:Hi is worked out from it)");
   if(!d.label.cat)m.push("Label category");
   if(!files.some(f=>f.kind==="label_artwork"))m.push("Label design upload");
   return m;
 }
 function efChecksHtml(){
-  const a=efAnalyze(EF.w,EF.files),k=a.calc;
-  const calc=[["Carton size (2L + 2W + 2D)",isFinite(k.size)?efFmt(k.size)+" in":"-"],["Cartons per pallet",isFinite(k.per)?efFmt(k.per,0):"-"],["Pallet height with product",isFinite(k.height)?efFmt(k.height)+" in (max "+EF_MAX_PALLET_IN+")":"-"],["Pallet load weight",isFinite(k.weight)?efFmt(k.weight,0)+" lb (max "+efFmt(EF_MAX_PALLET_LB,0)+")":"-"],["Suggested board",`ECT ${k.sugEct}`]];
+  const a=efAnalyze(EF.w,EF.files),k=a.calc,w=EF.w;
+  const calc=[["Carton size (2L + 2W + 2D)",isFinite(k.size)?efFmt(k.size)+" in":"-"],[efIsFloor(w.d.pallet.kind)?"Cartons per container":"Cartons per pallet",isFinite(k.per)?efFmt(k.per,0):"-"],["Pallet height with product",isFinite(k.height)?efFmt(k.height)+" in (max "+EF_MAX_PALLET_IN+")":"-"],["Pallet load weight",isFinite(k.weight)?efFmt(k.weight,0)+" lb (max "+efFmt(EF_MAX_PALLET_LB,0)+")":"-"],["Suggested board",`ECT ${k.sugEct}`]];
   const errs=a.out.filter(x=>x.lvl==="err").length;
   return `<div class="row r3" style="gap:6px">${calc.slice(0,5).map(([t,v])=>`<div class="item" style="padding:8px"><span class="hint">${esc(t)}</span><b class="mono">${esc(v)}</b></div>`).join("")}</div>`+
     (a.out.length?`<ul class="efchecks" style="margin:8px 0 0;padding-left:0;list-style:none;display:flex;flex-direction:column;gap:6px">${a.out.map(x=>`<li><span class="pill${x.lvl==="err"?" warn":" mix"}">${x.lvl==="err"?"Fix":"Check"}</span> ${esc(x.t)}</li>`).join("")}</ul>`
@@ -3995,6 +3998,68 @@ function efBomRow(r,i){
     <td><input style="min-width:130px" data-ef="d.bom.${i}.sup" value="${esc(r.sup)}"></td>
     <td>${EF.edit?`<button type="button" class="x" data-efa="delbom" data-i="${i}" aria-label="Remove line ${i+1}">×</button>`:""}</td></tr>`;
 }
+/* Step 4: the Ti:Hi comes from the carton in Step 3, using the Shipment builder's pallet and floor-load math and drawings. */
+const EF_TIHI_OPT={stackH:EF_MAX_PALLET_IN,overhang:0,stackInclPallet:true,allowTip:false};
+function efPalletDef(pl){
+  const P=PAL_PRESETS,k=pl.kind;
+  const p=k==="eur2"?{...P.eur2,name:"EUR-2 1200 × 1000 mm"}:k==="eur3"?{...P.eur2,name:"EUR-3 1000 × 1200 mm",L:P.eur2.W,W:P.eur2.L}
+    :k==="other"?{name:"Other pallet",L:efNum(pl.L),W:efNum(pl.W),H:efNum(pl.deckIn)>0?efNum(pl.deckIn):5.5,tare:efNum(pl.tareLb)>0?efNum(pl.tareLb):0}:{...P.gma};
+  p.max=Math.max(0,EF_MAX_PALLET_LB-(p.tare||0)); // ES-015: 1,500 lb including the pallet
+  return p;
+}
+function efTihi(d){
+  const c=d.carton,box={L:efNum(c.L),W:efNum(c.W),H:efNum(c.H),wt:efNum(c.lb)>0?efNum(c.lb):0};
+  if(!(box.L>0&&box.W>0&&box.H>0))return {err:"Enter the carton's outside length, width and height in Step 3 to see the Ti:Hi."};
+  const k=d.pallet.kind||"gma";
+  if(efIsFloor(k)){
+    const key=k.slice(6),Tk=TRUCKS[key],name=(EF_PALLETS.find(x=>x[0]===k)||[,""])[1].replace(/^Floor loaded: /,"");
+    if(!Tk)return {err:"Choose a pallet or container."};
+    const T={L:Tk.L,W:Tk.W,H:Tk.H,max:Tk.max},keep=state;
+    try{
+      state={...state,truck:key,tL:T.L,tW:T.W,tH:T.H,tMax:T.max,floorGap:0,allowTip:false}; // the floor-load code reads these
+      const f=floorFit(box,T,state);
+      if(!f)return {err:`The carton doesn't fit in a ${name} standing upright.`};
+      const rows=Math.floor(T.L/f.d+1e-9),fp=floorPlan([{name:"Carton",L:box.L,W:box.W,H:box.H,wt:box.wt,qty:f.per*rows}]),con=fp.cons[0];
+      if(!con)return {err:`The carton doesn't fit in a ${name}.`};
+      return {floor:true,name,T,f,rows:con.walls.length,ti:con.byWt?Math.floor(con.cartons/f.hi):f.cols*rows,hi:f.hi,cartons:con.cartons,wt:con.wt,byWt:con.byWt,used:con.used,
+        isoSvg:floorIsoSVG(T,con,0),topSvg:floorTopSVG(T,con,0)};
+    }finally{state=keep}
+  }
+  const p=efPalletDef(d.pallet);
+  if(!(p.L>0&&p.W>0))return {err:"Enter the pallet's length and width."};
+  const r=tiHi(box,p,EF_TIHI_OPT);
+  if(!r||r.hi<1)return {err:`The carton doesn't fit on a ${p.name} pallet within ${EF_MAX_PALLET_IN} in and ${efFmt(EF_MAX_PALLET_LB,0)} lb.`};
+  const layers=Array.from({length:r.hi},()=>({sku:{idx:0},cases:r.ti,h:r.h,res:r}));
+  const build={pallet:p,layers,height:p.H+r.hi*r.h,footL:p.L,id:"V"},dims=finishedDims(build,EF_TIHI_OPT);
+  return {floor:false,p,r,ti:r.ti,hi:r.hi,cartons:r.ti*r.hi,build,dims,wt:r.ti*r.hi*box.wt+(p.tare||0),
+    limitedBy:r.limitedBy,isoSvg:isoSVG(build,EF_TIHI_OPT,"Finished pallet"),layerSvg:layerSVG(r,0)};
+}
+function efTihiHtml(t){
+  if(t.err)return `<p class="hint">${esc(t.err)}</p>`;
+  const n=v=>efFmt(v,2);
+  if(t.floor){const f=t.f;
+    return `<div class="card"><div class="tihi">${t.ti}:${t.hi}<small>TI : HI (FLOOR LOADED)</small></div>
+    <figure style="margin:0"><figcaption>Loaded ${esc(t.name)}, 3D view</figcaption><div class="iso">${t.isoSvg}</div></figure>
+    <figure style="margin:0"><figcaption>Floor plan from above</figcaption>${t.topSvg}</figure>
+    <dl class="kv"><dt>Cartons per ${esc(t.name)}</dt><dd>${efFmt(t.cartons,0)}</dd><dt>Across the width</dt><dd>${f.cols} cartons</dd><dt>Rows along the length</dt><dd>${t.rows}</dd>
+      <dt>Layers high</dt><dd>${f.hi}</dd><dt>Carton on the floor</dt><dd>${n(f.l)} × ${n(f.w)}, ${n(f.h)} in up</dd><dt>Floor length used</dt><dd>${efFmt(t.used,1)} of ${efFmt(t.T.L,1)} in</dd>
+      <dt>Load weight</dt><dd>${efFmt(t.wt,0)} lb${t.byWt?` (limited by the ${efFmt(t.T.max,0)} lb payload)`:""}</dd></dl></div>`}
+  const r=t.r;
+  return `<div class="card" style="max-width:600px"><div class="tihi">${t.ti}:${t.hi}<small>TI : HI</small></div>
+    <div class="figs"><figure><figcaption>Finished pallet</figcaption><div class="iso">${t.isoSvg}</div></figure>
+      <figure><figcaption>Layer, top view</figcaption>${t.layerSvg}</figure></div>
+    <dl class="kv"><dt>Cartons per pallet</dt><dd>${efFmt(t.cartons,0)}</dd><dt>Carton on the pallet</dt><dd>${n(r.l)} × ${n(r.w)}, ${n(r.h)} in up</dd>
+      <dt>Finished size</dt><dd>${efFmt(t.dims.L,1)} × ${efFmt(t.dims.W,1)} × ${efFmt(t.build.height,1)} in</dd>
+      <dt>Gross weight</dt><dd>${efFmt(t.wt,0)} lb, including a ${efFmt(t.p.tare||0,0)} lb pallet</dd><dt>Limited by</dt><dd>${t.limitedBy}</dd></dl></div>`;
+}
+function efTihiSync(){ // keeps the stored Ti and Hi in step with the carton and the pallet choice
+  if(!EF.w||!EF.edit)return;
+  const d=EF.w.d,pl=d.pallet,t=efTihi(d);
+  if(t.err){pl.ti="";pl.hi="";return t}
+  pl.ti=String(t.ti);pl.hi=String(t.hi);
+  if(t.floor){pl.deckIn="";pl.tareLb=""}else if(pl.kind!=="other"){pl.deckIn=String(t.p.H);pl.tareLb=String(t.p.tare)}
+  return t;
+}
 function efFormHtml(){
   const d=EF.w.d,lc=EF_LABEL[d.label.cat],ck=(base,list,obj)=>list.map((t,i)=>efCk(`${base}.${i}`,t)).join("");
   return `<fieldset class="efset"${EF.edit?"":" disabled"}>
@@ -4015,11 +4080,13 @@ function efFormHtml(){
     ${efCk("d.carton.teamLift","Cartons over 50 lb carry a Team Lift message")}
     <label>Notes (pads, inserts, abrasion protection, closure)<textarea rows="2" data-ef="d.carton.notes">${esc(d.carton.notes||"")}</textarea></label>
   </section>
-  <section class="panel"><div class="step">Step 4</div><h2>Proposed Ti:Hi and pallet</h2>
-    <div class="row r4">${efSel("d.pallet.kind","Pallet",EF_PALLETS)}${efIn("d.pallet.ti","Ti (cartons per layer)",{type:"number"})}${efIn("d.pallet.hi","Hi (layers high)",{type:"number"})}${efIn("d.pallet.deckIn","Pallet height (in)",{type:"number"})}</div>
-    <div class="row r2">${efIn("d.pallet.tareLb","Pallet weight (lb)",{type:"number"})}<span></span></div>
+  <section class="panel"><div class="step">Step 4</div><h2>Ti:Hi and how it ships</h2>
+    <p class="hint">Choose the pallet, or the container or trailer if the cartons are floor loaded. The Ti:Hi is worked out for you from the carton size and weight in Step 3.</p>
+    <div class="row r2">${efSel("d.pallet.kind","Pallet or floor-loaded container",EF_PALLETS)}<span></span></div>
+    ${d.pallet.kind==="other"?`<div class="row r4">${efIn("d.pallet.L","Pallet length (in)",{type:"number"})}${efIn("d.pallet.W","Pallet width (in)",{type:"number"})}${efIn("d.pallet.deckIn","Pallet height (in)",{type:"number"})}${efIn("d.pallet.tareLb","Pallet weight (lb)",{type:"number"})}</div>`:""}
+    <div id="efTihi">${efTihiHtml(efTihi(d))}</div>
     <label>Notes (pattern, securing, banding)<textarea rows="2" data-ef="d.pallet.notes">${esc(d.pallet.notes||"")}</textarea></label>
-    <p class="hint">Limits: 48 in total height with product, 1,500 lb load, product within 3 in of all four sides, no overhang.</p>
+    <p class="hint">Pallet limits (ES-015): 48 in total height with product, 1,500 lb load including the pallet, product within 3 in of all four sides, no overhang. Cartons stay upright.</p>
   </section>
   <section class="panel"><div class="step">Step 5</div><h2>Label design</h2>
     ${efSel("d.label.cat","Label category",Object.entries(EF_LABEL).map(([k,v])=>[k,v.name]),"Choose...")}
@@ -4075,6 +4142,7 @@ function efOpenHtml(){
 }
 function efRender(){
   const keep=window.scrollY,b=$("efBody");
+  efTihiSync();
   b.innerHTML=efPvBanner()+(EF.cur&&EF.w?efOpenHtml():efListHtml());
   $("efHdrActions").hidden=!(EF.cur&&EF.w);
   $("efSub").textContent=efAdmin()?"Packaging plans sent in by vendors. Open one to review it, then approve it, ask for changes or reject it."
@@ -4165,7 +4233,8 @@ function efMailto(){
 $("efBody").addEventListener("input",e=>{
   const p=e.target.dataset.ef;if(!p||!EF.w||!EF.edit)return;
   efSet(p,e.target.type==="checkbox"?e.target.checked:e.target.value);EF.dirty=true;
-  if(e.target.matches("select,input[type=checkbox]")&&(p==="d.label.cat")){efRender();return}
+  if(e.target.matches("select,input[type=checkbox]")&&(p==="d.label.cat"||p==="d.pallet.kind")){efRender();return}
+  if(/^d\.(carton|pallet)\./.test(p)){const t=efTihiSync(),el=$("efTihi");if(el)el.innerHTML=efTihiHtml(t||efTihi(EF.w.d))}
   const c=$("efChecks");if(c)c.innerHTML=efChecksHtml();
 });
 $("efBody").addEventListener("change",e=>{
@@ -4230,7 +4299,7 @@ async function buildEfPdf(){
     headStyles:{fillColor:[29,35,43],textColor:255,fontStyle:"bold"},head:head?[head]:undefined,body,columnStyles:cs||{}});y=doc.lastAutoTable.finalY+14};
   const kv=rows=>table(null,rows,{0:{fontStyle:"bold",cellWidth:170}});
   const yn=v=>v?"Yes":"Not confirmed",cat=(EF_LABEL[d.label.cat]||{}).name||"";
-  const a=efAnalyze(w,EF.files),k=a.calc,pal=(EF_PALLETS.find(p=>p[0]===d.pallet.kind)||[,""])[1];
+  const a=efAnalyze(w,EF.files),k=a.calc,pal=(EF_PALLETS.find(p=>p[0]===d.pallet.kind)||[,""])[1].replace(/^(Pallet|Floor loaded): /,"");
   heading("Vendor and item");
   kv([["Vendor",(s.companies&&s.companies.name)||""],["Contact",`${w.meta.contact_name}  ${w.meta.contact_email}`],["HAT part number",w.meta.part_number],["Item description",d.item.desc],["Product category",d.item.category],
     ["PO / revision",`${d.item.po}  /  ${d.item.rev}`],["Qty per carton",d.item.qtyPerCarton],["Country of manufacture",d.item.origin]]);
@@ -4239,8 +4308,14 @@ async function buildEfPdf(){
   heading("Carton, Ti:Hi and pallet");
   kv([["Carton",`${d.carton.type}  ·  ${d.carton.L} x ${d.carton.W} x ${d.carton.H} in outside  ·  ${d.carton.lb} lb  ·  ECT ${d.carton.ect}`],["Carton size (2L + 2W + 2D)",isFinite(k.size)?efFmt(k.size)+" in":""],
     ["Team Lift message (over 50 lb)",d.carton.teamLift?"Yes":"No"],["Carton notes",d.carton.notes],
-    ["Pallet",pal],["Ti x Hi",`${d.pallet.ti} x ${d.pallet.hi}${isFinite(k.per)?`  =  ${efFmt(k.per,0)} cartons`:""}`],["Height with product",isFinite(k.height)?efFmt(k.height)+" in (max 48)":""],
+    [efIsFloor(d.pallet.kind)?"Floor loaded in":"Pallet",pal],["Ti x Hi",`${d.pallet.ti} x ${d.pallet.hi}${isFinite(k.per)?`  =  ${efFmt(k.per,0)} cartons`:""}`],["Height with product",isFinite(k.height)?efFmt(k.height)+" in (max 48)":""],
     ["Load weight",isFinite(k.weight)?efFmt(k.weight,0)+" lb (max 1,500)":""],["Pallet notes",d.pallet.notes]]);
+  const tt=efTihi(d);
+  if(!tt.err){
+    if(tt.floor)for(const sv of [tt.isoSvg,tt.topSvg]){const m=await svgToPng(sv,1600),ih=CW*m.ratio;need(ih+12);doc.addImage(m.data,"JPEG",M,y,CW,ih);y+=ih+12}
+    else{const imgs=await Promise.all([tt.isoSvg,tt.layerSvg].map(sv=>svgToPng(sv,800))),gw=(CW-12)/2,ih=Math.max(...imgs.map(m=>gw*m.ratio));need(ih+12);
+      imgs.forEach((m,i)=>doc.addImage(m.data,"JPEG",M+i*(gw+12),y,gw,gw*m.ratio));y+=ih+12}
+  }
   heading("Label design");
   const lc=EF_LABEL[d.label.cat];
   kv([["Category",cat],["Placement",lc?lc.place:""]]);
