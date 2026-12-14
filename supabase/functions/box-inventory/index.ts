@@ -1,7 +1,7 @@
 // Serves the box inventory (the Google Sheet's CSV) only to signed-in Packaging engineers,
 // Admins and site admins, and lets them add a box to the sheet (POST). With ?stocked=1 it serves only the
 // boxes marked Yes in the sheet's "Stocked at HAT" column, and any signed-in user of an approved company
-// may read that (the Replacement Part page, which has the same access as the Shipment builder). The sheet's link lives in the BOX_INVENTORY_CSV_URL secret,
+// may read that, except vendor accounts (the Replacement Part page, which has the same access as the Shipment builder). The sheet's link lives in the BOX_INVENTORY_CSV_URL secret,
 // so it never reaches the browser or this repo.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
@@ -35,7 +35,8 @@ Deno.serve(async (req) => {
   const active = prof?.active !== false; // deactivated accounts (supabase/deactivate-users.sql) are refused
   const allowed = active && (!!adm || (approved && (prof?.role === "engineer" || prof?.role === "company_admin")));
   const stockedOnly = req.method === "GET" && new URL(req.url).searchParams.get("stocked") === "1";
-  if (stockedOnly && !(active && (!!adm || approved))) return reply(403, "Your account can't see the stocked boxes.");
+  const vendor = prof?.role === "vendor" && !adm; // EF-008 vendor accounts only see the Vendor packaging plans tab
+  if (stockedOnly && !(active && !vendor && (!!adm || approved))) return reply(403, "Your account can't see the stocked boxes.");
   if (!stockedOnly && !allowed) return reply(403, "Only Packaging engineers and Admins can see the box inventory.");
 
   // POST adds a box to the sheet through its Apps Script web app (google/add-box.gs).
