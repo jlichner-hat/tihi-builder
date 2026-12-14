@@ -122,6 +122,9 @@ textarea{font:inherit;font-family:var(--f-mono);font-size:.85rem;color:var(--ink
 @media (max-width:520px){.r4{grid-template-columns:repeat(2,minmax(0,1fr))}.r3{grid-template-columns:repeat(2,minmax(0,1fr))}h1{font-size:1.9rem}.figs{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
+.efset{border:0;padding:0;margin:0;min-width:0;display:flex;flex-direction:column;gap:16px}
+.eftable td{padding:4px 6px}
+.efchecks li{font-size:.85rem}
 [hidden]{display:none!important}
 .logo-bar{display:flex;justify-content:center;padding-top:4px}
 .logo{height:64px;width:auto;max-width:100%;filter:var(--logo-filter)}
@@ -178,6 +181,7 @@ th.opt{text-align:right}
       <label for="upEmail">Company email<input id="upEmail" type="email" autocomplete="email" required></label>
       <label for="upPass">Password (8+ characters)<input id="upPass" type="password" autocomplete="new-password" minlength="8" required></label>
       <label for="upPass2">Confirm password<input id="upPass2" type="password" autocomplete="new-password" required></label>
+      <label class="check" for="upVendor"><input id="upVendor" type="checkbox"> I'm a HAT supplier (vendor) submitting packaging plans</label>
       <p class="hint">Use your work email. We'll send a link to verify it, and your company is matched by its email domain. New companies are approved before they can use the app.</p>
       <button class="primary" type="submit">Create account</button>
     </form>
@@ -225,6 +229,7 @@ th.opt{text-align:right}
   <button type="button" data-page="compare" aria-pressed="false" hidden>Compare box sizes</button>
   <button type="button" data-page="ship" aria-pressed="false" hidden>Shipping Comparison</button>
   <button type="button" data-page="labels" aria-pressed="false" hidden>Multi box label</button>
+  <button type="button" data-page="ef008" aria-pressed="false" hidden>EF-008 Packaging Plan</button>
 </nav>
 <div id="builderPage" class="col" style="gap:20px">
 <header>
@@ -676,6 +681,18 @@ th.opt{text-align:right}
   </div>
   <div class="col" id="rpResults" aria-live="polite"></div>
 </div>
+</div>
+<div id="ef008Page" class="col" style="gap:20px" hidden>
+<header>
+  <div>
+    <h1>EF-008 Packaging Plan</h1>
+    <p class="sub" id="efSub"></p>
+  </div>
+  <div class="hdr-actions" id="efHdrActions" hidden><button id="efPdfPrint" type="button">Print report</button><button id="efPdfBtn" class="primary" type="button">Download PDF report</button></div>
+  <p id="efPdfMsg" class="hint" role="status" hidden></p>
+</header>
+<p id="efMsg" class="msg" role="status" hidden></p>
+<div id="efBody" class="col"></div>
 </div>
 </div>
 
@@ -1789,8 +1806,10 @@ function renderUsers(){
 /* Roles: User (member) sees the Shipment builder; Mfg-eng (mfg_eng) also sees Multi box label; Packaging engineer (engineer) also sees
    Compare box sizes, Shipping Comparison and Box finder; Admin (company_admin) sees everything and sets roles.
    Site admins (app_admins) can do everything for every company. */
-const ROLES=[["member","User"],["mfg_eng","Mfg-eng"],["engineer","Packaging engineer"],["company_admin","Admin"]];
+const ROLES=[["member","User"],["mfg_eng","Mfg-eng"],["engineer","Packaging engineer"],["company_admin","Admin"],["vendor","Vendor"]];
 const roleName=r=>(ROLES.find(x=>x[0]===r)||[,"User"])[1];
+/* Vendor (vendor): a supplier. Sees only the EF-008 Packaging Plan page. */
+function isVendorUser(){return !!PROFILE&&PROFILE.role==="vendor"&&!IS_ADMIN}
 function canManage(){return IS_ADMIN||(!!PROFILE&&PROFILE.role==="company_admin")}
 function canBoxTools(){return IS_ADMIN||(!!PROFILE&&(PROFILE.role==="company_admin"||PROFILE.role==="engineer"))}
 function canLabels(){return canBoxTools()||(!!PROFILE&&PROFILE.role==="mfg_eng")}
@@ -1813,11 +1832,11 @@ function adminTab(t){$("admTabCo").setAttribute("aria-pressed",t==="co");$("admT
   $("admTabCo").hidden=!IS_ADMIN;
   $("companyList").hidden=t!=="co";$("userPane").hidden=t!=="users";if(t==="users")loadUsers();else loadCompanies()}
 async function loadCompanies(){
-  const {data,error}=await sb.from("companies").select("id,name,email_domain,status,created_at").order("created_at",{ascending:false});
+  const {data,error}=await sb.from("companies").select("id,name,email_domain,status,kind,created_at").order("created_at",{ascending:false});
   const box=$("companyList");
   if(error){box.innerHTML=`<p class="hint">Couldn't load companies.</p>`;return}
   const order={pending:0,approved:1,rejected:2};data.sort((a,b)=>order[a.status]-order[b.status]);
-  box.innerHTML=data.length?data.map(c=>`<div class="company-row"><div><b>${esc(c.name)}</b> <span class="mono hint">@${esc(c.email_domain)}</span>
+  box.innerHTML=data.length?data.map(c=>`<div class="company-row"><div><b>${esc(c.name)}</b> <span class="mono hint">@${esc(c.email_domain)}</span>${c.kind==="vendor"?' <span class="pill">vendor</span>':""}
     <span class="pill${c.status==="pending"?" mix":c.status==="rejected"?" warn":""}">${c.status}</span></div>
     <div class="acts">${c.status!=="approved"?`<button type="button" class="primary" data-cid="${c.id}" data-st="approved">Approve</button>`:""}
     ${c.status!=="rejected"?`<button type="button" data-cid="${c.id}" data-st="rejected">Reject</button>`:""}</div></div>`).join(""):`<p class="hint">No companies yet.</p>`;
@@ -1854,8 +1873,8 @@ if(!sb){
     authMsg("Creating your account...");
     const {data:free}=await sb.rpc("username_available",{u:username});
     if(free===false)return authMsg("That username is taken. Try another.","err");
-    const {error}=await sb.auth.signUp({email,password:pw,options:{emailRedirectTo:location.origin+location.pathname,data:{username,company}}});
-    if(error)return authMsg("Couldn't create the account: "+error.message,"err");
+    const {error}=await sb.auth.signUp({email,password:pw,options:{emailRedirectTo:location.origin+location.pathname,data:{username,company,account_type:$("upVendor").checked?"vendor":"customer"}}});
+    if(error)return authMsg("Couldn't create the account: "+error.message+($("upVendor").checked?" If your email domain is already registered with HAT as a company, contact HAT Packaging Engineering.":""),"err");
     $("signUpForm").reset();
     authMsg(`Check ${email} for a verification link. After you click it, sign in here. If @${dom} is new to Ti:Hi Shipment Builder, the company is reviewed before you can start.`,"ok");
   });
@@ -3850,33 +3869,413 @@ $("rpPasteAdd").addEventListener("click",()=>{
 });
 rpSetMode(rp.mode);rpRenderRows();rpCalcRender();
 
+/* ---------- EF-008 PACKAGING PLAN ----------
+   Vendors (role "vendor") fill in the plan, save drafts, upload documents and submit it. Site admins review it:
+   approve, ask for changes, or reject. Tables ef008_submissions and ef008_files and the private storage bucket
+   ef008 come from supabase/ef008.sql. The approval email is sent by the ef008-notify Supabase function.
+   Limits and rules below come from ES-015 (Specifications for Packaging and Labeling Standards). */
+const EF_CATS=["Arms / Arm Systems","Workstations","Commerce","Lighting","Storage / Seating","Technical Support","OEM","Custom Orders","Bulk Parts"];
+const EF_COMP=[["corrugated","Corrugated carton"],["pad","Pad (ECT-29 corrugated)"],["pulp_tray","Pulp tray"],["bubble_wrap","Bubble wrap"],["plastic_tray","Plastic / vacuum-formed tray"],["bag","Bag / polybag"],["tape","Tape / closure"],["banding","Banding / stretch film"],["pallet","Pallet"],["other","Other"]];
+const EF_MINREC={corrugated:40,pulp_tray:60,bubble_wrap:10,plastic_tray:20}; // minimum recycled content, % (ES-015 section 6)
+const EF_PROHIB=/\b(eps|expanded\s+polystyrene|styrofoam|epe|expanded\s+polyethylene|packing\s+peanuts?|peanuts?|shredded\s+paper|newspaper|staples?|pvc|polyvinyl\s+chloride|formaldehyde)\b/i;
+const EF_MAX_CARTON_LB=50,EF_MAX_PALLET_IN=48,EF_MAX_PALLET_LB=1500;
+const EF_PALLETS=[["gma","48 x 40 in stringer (GMA)"],["eur2","EUR-2 1200 x 1000 mm block"],["eur3","EUR-3 1000 x 1200 mm block"],["other","Other (needs HAT approval)"]];
+const EF_KINDS=[["spec_sheet","Packaging spec sheet"],["material_compliance","Material compliance (RoHS, REACH, Red List)"],["sustainability","Sustainability / recycled content"],["test_report","Test report (ISTA, edge crush, compression, scuff)"],["label_artwork","Label design / artwork"],["other","Other"]];
+const EF_STATUS={draft:"Draft",submitted:"Waiting for review",changes_requested:"Changes requested",approved:"Approved",rejected:"Rejected"};
+const EF_LABEL_BASE=["Item, with a scannable Code 39 barcode","Item QR code, 29 x 29 mm or larger","Item description","Lot # or Job #, as text and Code 39","PO number, as text and Code 39","PO line number, as text and Code 39","Qty per carton","Revision","Supplier / factory number","PO release no. (blanket orders only)","Date of manufacture","Country of origin","Weight in lb"];
+const EF_LABEL={
+  bulk:{name:"Bulk packaged goods (components, master cartons)",place:"Four labels, one on each of the four sides (ES-015 Fig 2).",fields:EF_LABEL_BASE},
+  finished:{name:"Individually packaged finished goods",place:"Corner-wrap labels that wrap from the top to the side on all four sides (ES-015 Fig 1).",fields:[...EF_LABEL_BASE,"Picture (line art or black and white photo)"]},
+  finished_upc:{name:"Finished goods with UPC",place:"Finished goods label plus a UPC label, four labels on all four sides (ES-015 Fig 3).",fields:[...EF_LABEL_BASE,"Picture (line art or black and white photo)","UPC label: part number UPC, description, qty per carton"]}};
+const EF_LABEL_STD=["Arial font on every label","Item text is 20 pt or larger and description text is 14 pt or larger","No text on the label is smaller than 9 pt","White background; text, numbers, barcodes, picture and QR code are black","Labels are self-adhering and on every carton, including inner cartons and bags in master packaging","Label passed the Scuff & Smear test (ASTM D5264 / ISO 15184)","Label stays durable and readable after 90 days of transport exposure"];
+const EF_DECL=["No EPS or EPE foam, packing peanuts, shredded paper, newspaper or staples are used","No PVC, formaldehyde or toxic heavy metals, and nothing on the ILFI Red List","Dissimilar materials can be separated by source (for example, no PE film laminated to paper)","Pallets are wood or wood composite, heat treated, debarked and ISPM 15 marked","Product stays within 3 in of all four pallet sides and does not overhang","Heaviest and largest items are on the bottom; load is stacked neatly","Banding (two or more bands) does not block the forklift openings; no steel banding without HAT approval","Pallet load is secured with clear film or plastic banding","Cartons are H-taped and closed without staples"];
+const EF_TESTS=[["","Not yet chosen"],["ista1a","ISTA 1A (150 lb / 68 kg or less)"],["ista3a","ISTA 3A (parcel delivery, 150 lb or less)"],["ista6fedex","ISTA 6-FEDEX-A (FedEx, up to 150 lb)"]];
+const EF={list:[],loaded:false,loading:false,cur:null,w:null,files:[],edit:false,filter:"submitted",newOpen:false,arm:"",dirty:false};
+const efBlank=()=>({
+  item:{desc:"",category:"",po:"",rev:"",qtyPerCarton:"",origin:"USA"},
+  bom:[{type:"corrugated",desc:"",mat:"",L:"",W:"",H:"",rec:"",sup:""}],
+  carton:{type:"RSC",L:"",W:"",H:"",lb:"",ect:"",teamLift:false,notes:""},
+  pallet:{kind:"gma",ti:"",hi:"",deckIn:"5.5",tareLb:"",notes:""},
+  label:{cat:"",fields:{},std:{}},
+  test:{std:"",result:"",notes:""},
+  decl:{},notes:""});
+const efMsg=(t,kind)=>{const m=$("efMsg");m.textContent=t||"";m.hidden=!t;m.className="msg"+(kind?" "+kind:"")};
+const efNum=v=>{const x=parseFloat(v);return isFinite(x)?x:NaN};
+const efFmt=(v,d=1)=>isFinite(v)?(+v.toFixed(d)).toLocaleString():"";
+const efDate=s=>s?new Date(s).toLocaleDateString():"";
+const efPill=s=>`<span class="pill${s==="submitted"?" mix":s==="rejected"||s==="changes_requested"?" warn":""}">${esc(EF_STATUS[s]||s)}</span>`;
+function efGet(p){return p.split(".").reduce((o,k)=>o==null?undefined:o[k],EF.w)}
+function efSet(p,v){const ks=p.split(".");let o=EF.w;for(let i=0;i<ks.length-1;i++){if(o[ks[i]]==null)o[ks[i]]={};o=o[ks[i]]}o[ks[ks.length-1]]=v}
+const efIn=(p,label,o={})=>`<label>${label}<input data-ef="${p}" type="${o.type||"text"}" value="${esc(efGet(p)??"")}"${o.ph?` placeholder="${esc(o.ph)}"`:""}${o.type==="number"?` step="${o.step||"any"}" min="0"`:""}${o.list?` list="${o.list}"`:""}${o.max?` maxlength="${o.max}"`:""} autocomplete="off"></label>`;
+const efSel=(p,label,opts,blank)=>`<label>${label}<select data-ef="${p}">${blank!=null?`<option value="">${esc(blank)}</option>`:""}${opts.map(([v,t])=>`<option value="${v}"${efGet(p)===v?" selected":""}>${esc(t)}</option>`).join("")}</select></label>`;
+const efCk=(p,text)=>`<label class="check"><input type="checkbox" data-ef="${p}"${efGet(p)?" checked":""}> ${esc(text)}</label>`;
+
+/* The ES-015 checks. "err" = breaks a limit; "warn" = missing or needs a look. Shown to the vendor while they type and to the reviewer. */
+function efAnalyze(w,files){
+  const d=w.d,out=[],add=(lvl,t)=>out.push({lvl,t});
+  const us=/^(usa|us|u\.s\.a?\.?|united states( of america)?)$/i.test(String(d.item.origin).trim());
+  const sugEct=us?44:48;
+  const hasFile=k=>files.some(f=>f.kind===k);
+  d.bom.forEach((r,i)=>{
+    if(!(r.desc||r.mat||r.L||r.W||r.H||r.rec||r.sup))return;
+    const nm=`Bill of materials line ${i+1}${r.desc?` (${r.desc})`:""}`;
+    const m=[r.desc,r.mat].join(" ").match(EF_PROHIB);
+    if(m)add("err",`${nm}: "${m[0]}" is a prohibited material (ES-015 section 5).`);
+    const min=EF_MINREC[r.type];
+    if(min){const rec=efNum(r.rec);
+      if(!isFinite(rec))add("warn",`${nm}: enter the recycled content. The minimum is ${min}%.`);
+      else if(rec<min)add("err",`${nm}: recycled content ${efFmt(rec)}% is below the ${min}% minimum (ES-015 section 6).`)}
+  });
+  const c=d.carton,cL=efNum(c.L),cW=efNum(c.W),cH=efNum(c.H),cLb=efNum(c.lb),ect=efNum(c.ect);
+  const size=cL>0&&cW>0&&cH>0?2*(cL+cW+cH):NaN;
+  if(cLb>EF_MAX_CARTON_LB)add("warn",`Carton weighs ${efFmt(cLb)} lb. Over ${EF_MAX_CARTON_LB} lb needs permission from the HAT Packaging Engineer.`+(c.teamLift?"":" It also needs a Team Lift message on the carton; tick the box in the carton section."));
+  if(isFinite(ect)&&ect<sugEct){
+    add(hasFile("test_report")?"warn":"err",`Board is ECT ${efFmt(ect,0)}, below the ECT ${sugEct} that ES-015 suggests for ${us?"U.S.":"non-U.S."} sources. ${hasFile("test_report")?"Make sure the uploaded test report covers this board (ISTA, edge crush, compression).":"Upload a passing test report (ISTA, edge crush, compression) for this board."}`)}
+  else if(!isFinite(ect)&&d.bom.some(r=>r.type==="corrugated"))add("warn",`Enter the carton's board ECT rating. ES-015 suggests ECT ${sugEct}.`);
+  const p=d.pallet,ti=efNum(p.ti),hi=efNum(p.hi),deck=isFinite(efNum(p.deckIn))?efNum(p.deckIn):5.5,tare=isFinite(efNum(p.tareLb))?efNum(p.tareLb):0;
+  const per=ti>0&&hi>0?ti*hi:NaN,height=hi>0&&cH>0?deck+hi*cH:NaN,weight=isFinite(per)&&cLb>0?per*cLb+tare:NaN;
+  if(height>EF_MAX_PALLET_IN)add("err",`Estimated pallet height ${efFmt(height)} in is over the ${EF_MAX_PALLET_IN} in maximum (ES-015 section 11).`);
+  if(weight>EF_MAX_PALLET_LB)add("err",`Estimated pallet weight ${efFmt(weight,0)} lb is over the ${efFmt(EF_MAX_PALLET_LB,0)} lb maximum.`);
+  if(p.kind==="other")add("warn","A pallet other than 48 x 40 stringer, EUR-2 or EUR-3 needs approval from HAT.");
+  const unc=(list,obj,idx)=>list.filter((_,i)=>!obj[i]).map(t=>t);
+  const lc=EF_LABEL[d.label.cat];
+  if(lc){const miss=unc(lc.fields,d.label.fields||{});if(miss.length)add("warn",`${miss.length} required label item${miss.length===1?"":"s"} not confirmed: ${miss.join("; ")}.`)}
+  const ms=unc(EF_LABEL_STD,d.label.std||{});if(ms.length)add("warn",`Label standards not confirmed: ${ms.join("; ")}.`);
+  const md=unc(EF_DECL,d.decl||{});if(md.length)add("warn",`${md.length} compliance statement${md.length===1?"":"s"} not confirmed: ${md.join("; ")}.`);
+  if(!d.test.std)add("warn","Choose the ISTA test the package is designed to pass.");
+  if(!hasFile("test_report"))add("warn","No test report uploaded yet.");
+  if(!hasFile("material_compliance"))add("warn","No material compliance document uploaded yet.");
+  if(!hasFile("sustainability"))add("warn","No sustainability / recycled content document uploaded yet.");
+  return{out,calc:{size,per,height,weight,sugEct}};
+}
+/* What must be filled in before a plan can be submitted. */
+function efMissing(w,files){
+  const d=w.d,m=[],pos=v=>efNum(v)>0;
+  if(!w.meta.title.trim())m.push("Plan title");
+  if(!w.meta.contact_name.trim())m.push("Contact name");
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(w.meta.contact_email.trim()))m.push("A valid contact email");
+  if(!d.item.desc.trim())m.push("Item description");
+  if(!d.item.category)m.push("Product category");
+  if(!d.bom.some(r=>String(r.desc).trim()))m.push("At least one packaging component in the bill of materials");
+  if(!(pos(d.carton.L)&&pos(d.carton.W)&&pos(d.carton.H)))m.push("Carton length, width and height");
+  if(!pos(d.carton.lb))m.push("Packed carton weight");
+  if(!(pos(d.pallet.ti)&&pos(d.pallet.hi)))m.push("Proposed Ti and Hi");
+  if(!d.label.cat)m.push("Label category");
+  if(!files.some(f=>f.kind==="label_artwork"))m.push("Label design upload");
+  return m;
+}
+function efChecksHtml(){
+  const a=efAnalyze(EF.w,EF.files),k=a.calc;
+  const calc=[["Carton size (2L + 2W + 2D)",isFinite(k.size)?efFmt(k.size)+" in":"-"],["Cartons per pallet",isFinite(k.per)?efFmt(k.per,0):"-"],["Pallet height with product",isFinite(k.height)?efFmt(k.height)+" in (max "+EF_MAX_PALLET_IN+")":"-"],["Pallet load weight",isFinite(k.weight)?efFmt(k.weight,0)+" lb (max "+efFmt(EF_MAX_PALLET_LB,0)+")":"-"],["Suggested board",`ECT ${k.sugEct}`]];
+  const errs=a.out.filter(x=>x.lvl==="err").length;
+  return `<div class="row r3" style="gap:6px">${calc.slice(0,5).map(([t,v])=>`<div class="item" style="padding:8px"><span class="hint">${esc(t)}</span><b class="mono">${esc(v)}</b></div>`).join("")}</div>`+
+    (a.out.length?`<ul class="efchecks" style="margin:8px 0 0;padding-left:0;list-style:none;display:flex;flex-direction:column;gap:6px">${a.out.map(x=>`<li><span class="pill${x.lvl==="err"?" warn":" mix"}">${x.lvl==="err"?"Fix":"Check"}</span> ${esc(x.t)}</li>`).join("")}</ul>`
+      :`<p class="hint" style="margin-top:8px">Nothing to flag against ES-015 so far.</p>`)+
+    `<p class="hint" style="margin-top:8px">${errs?`${errs} item${errs===1?"":"s"} break an ES-015 limit.`:"No ES-015 limits are broken."} These checks are a guide; the HAT Packaging Engineer makes the final call.</p>`;
+}
+function efFilesHtml(){
+  const f=EF.files,can=EF.edit;
+  return `<div class="tablewrap"><table><thead><tr><th>Type</th><th>File</th><th>Size</th><th></th></tr></thead><tbody>${
+    f.length?f.map(x=>`<tr><td>${esc((EF_KINDS.find(k=>k[0]===x.kind)||[,x.kind])[1])}</td><td>${esc(x.file_name)}</td><td class="mono">${x.size_bytes!=null?efFmt(x.size_bytes/1048576,2)+" MB":""}</td>
+      <td><button type="button" data-efa="dl" data-id="${x.id}">Download</button>${can?` <button type="button" class="x" data-efa="delfile" data-id="${x.id}">Remove</button>`:""}</td></tr>`).join("")
+    :`<tr><td colspan="4" class="hint">No files uploaded yet.</td></tr>`}</tbody></table></div>`+
+    (can?`<div class="row r3" style="align-items:end;margin-top:8px"><label>Type of file<select id="efKind">${EF_KINDS.map(([v,t])=>`<option value="${v}">${esc(t)}</option>`).join("")}</select></label>
+      <label>File (PDF, image, Word or Excel, up to 20 MB)<input id="efFile" type="file" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.csv"></label>
+      <button type="button" class="primary" data-efa="upload">Upload file</button></div>`:"");
+}
+function efBomRow(r,i){
+  const n=(k,w)=>`<td><input class="efnum" style="min-width:${w||70}px" type="number" step="any" min="0" data-ef="d.bom.${i}.${k}" value="${esc(r[k]??"")}"></td>`;
+  return `<tr><td><select style="min-width:170px" data-ef="d.bom.${i}.type">${EF_COMP.map(([v,t])=>`<option value="${v}"${r.type===v?" selected":""}>${esc(t)}</option>`).join("")}</select></td>
+    <td><input style="min-width:170px" data-ef="d.bom.${i}.desc" value="${esc(r.desc)}" placeholder="Part or component name"></td>
+    <td><input style="min-width:170px" data-ef="d.bom.${i}.mat" value="${esc(r.mat)}" placeholder="Material, flute, grade"></td>
+    ${n("L")}${n("W")}${n("H")}${n("rec",60)}
+    <td><input style="min-width:130px" data-ef="d.bom.${i}.sup" value="${esc(r.sup)}"></td>
+    <td>${EF.edit?`<button type="button" class="x" data-efa="delbom" data-i="${i}" aria-label="Remove line ${i+1}">×</button>`:""}</td></tr>`;
+}
+function efFormHtml(){
+  const d=EF.w.d,lc=EF_LABEL[d.label.cat],ck=(base,list,obj)=>list.map((t,i)=>efCk(`${base}.${i}`,t)).join("");
+  return `<fieldset class="efset"${EF.edit?"":" disabled"}>
+  <section class="panel"><div class="step">Step 1</div><h2>Vendor and item</h2>
+    <div class="row r2">${efIn("meta.title","Plan title",{ph:"e.g. E5 pole, packaging plan",max:160})}${efIn("meta.part_number","HAT part number",{max:80})}</div>
+    <div class="row r2">${efIn("meta.contact_name","Contact name",{max:120})}${efIn("meta.contact_email","Contact email (the approval is sent here)",{type:"email",max:200})}</div>
+    <div class="row r2">${efIn("d.item.desc","Item description")}${efSel("d.item.category","Product category",EF_CATS.map(c=>[c,c]),"Choose...")}</div>
+    <div class="row r4">${efIn("d.item.po","PO number")}${efIn("d.item.rev","Revision")}${efIn("d.item.qtyPerCarton","Qty per carton",{type:"number"})}${efIn("d.item.origin","Country of manufacture")}</div>
+  </section>
+  <section class="panel"><div class="step">Step 2</div><h2>Packaging bill of materials</h2>
+    <p class="hint">List every packaging component: cartons, pads, trays, bags, tape, banding, pallet. Sizes are in inches. Corrugated needs 40% recycled content, pulp tray 60%, bubble wrap 10% and plastic trays 20%. EPS, EPE, peanuts, shredded paper, newspaper and staples are not allowed.</p>
+    <div class="tablewrap"><table class="eftable"><thead><tr><th>Type</th><th>Component</th><th>Material</th><th>L</th><th>W</th><th>H</th><th>Recycled %</th><th>Supplier</th><th></th></tr></thead><tbody>${d.bom.map(efBomRow).join("")}</tbody></table></div>
+    ${EF.edit?`<div><button type="button" data-efa="addbom"${d.bom.length>=40?" disabled":""}>Add a component</button></div>`:""}
+  </section>
+  <section class="panel"><div class="step">Step 3</div><h2>Carton</h2>
+    <div class="row r4">${efSel("d.carton.type","Carton type",[["RSC","RSC (regular slotted)"],["FOL","FOL (full overlap)"],["other","Other"]])}${efIn("d.carton.ect","Board ECT rating",{type:"number",ph:"44 or 48"})}${efIn("d.carton.lb","Packed weight (lb)",{type:"number"})}<span></span></div>
+    <div class="row r3">${efIn("d.carton.L","Outside length (in)",{type:"number"})}${efIn("d.carton.W","Outside width (in)",{type:"number"})}${efIn("d.carton.H","Outside height (in)",{type:"number"})}</div>
+    ${efCk("d.carton.teamLift","Cartons over 50 lb carry a Team Lift message")}
+    <label>Notes (pads, inserts, abrasion protection, closure)<textarea rows="2" data-ef="d.carton.notes">${esc(d.carton.notes||"")}</textarea></label>
+  </section>
+  <section class="panel"><div class="step">Step 4</div><h2>Proposed Ti:Hi and pallet</h2>
+    <div class="row r4">${efSel("d.pallet.kind","Pallet",EF_PALLETS)}${efIn("d.pallet.ti","Ti (cartons per layer)",{type:"number"})}${efIn("d.pallet.hi","Hi (layers high)",{type:"number"})}${efIn("d.pallet.deckIn","Pallet height (in)",{type:"number"})}</div>
+    <div class="row r2">${efIn("d.pallet.tareLb","Pallet weight (lb)",{type:"number"})}<span></span></div>
+    <label>Notes (pattern, securing, banding)<textarea rows="2" data-ef="d.pallet.notes">${esc(d.pallet.notes||"")}</textarea></label>
+    <p class="hint">Limits: 48 in total height with product, 1,500 lb load, product within 3 in of all four sides, no overhang.</p>
+  </section>
+  <section class="panel"><div class="step">Step 5</div><h2>Label design</h2>
+    ${efSel("d.label.cat","Label category",Object.entries(EF_LABEL).map(([k,v])=>[k,v.name]),"Choose...")}
+    ${lc?`<p class="hint">${esc(lc.place)} Confirm the label shows:</p>${ck("d.label.fields",lc.fields)}`:`<p class="hint">Choose a category to see the information the label needs.</p>`}
+    <h3>Label standards</h3>${ck("d.label.std",EF_LABEL_STD)}
+    <p class="hint">Upload the label design in Step 8 (file type: Label design / artwork). The Packaging Engineer approves it as part of this plan.</p>
+  </section>
+  <section class="panel"><div class="step">Step 6</div><h2>Testing</h2>
+    <div class="row r2">${efSel("d.test.std","Test the package is designed to pass",EF_TESTS.slice(1),"Not yet chosen")}${efSel("d.test.result","Result",[["planned","Planned"],["passed","Passed"],["failed","Failed or not yet passed"]],"Not yet chosen")}</div>
+    <label>Notes (lab, date, report number)<textarea rows="2" data-ef="d.test.notes">${esc(d.test.notes||"")}</textarea></label>
+  </section>
+  <section class="panel"><div class="step">Step 7</div><h2>Compliance statements</h2>${ck("d.decl",EF_DECL)}
+    <label>Anything else HAT should know (exceptions need Packaging Engineer approval)<textarea rows="3" data-ef="d.notes">${esc(d.notes||"")}</textarea></label>
+  </section>
+  </fieldset>`;
+}
+function efListHtml(){
+  const admin=IS_ADMIN,vendor=isVendorUser();
+  const head=admin?`<div class="panel-head"><h2>Submitted plans</h2><label style="flex-direction:row;align-items:center;gap:8px">Show
+      <select id="efFilter" style="width:auto">${[["submitted","Waiting for review"],["changes_requested","Changes requested"],["approved","Approved"],["rejected","Rejected"],["all","All"]].map(([v,t])=>`<option value="${v}"${EF.filter===v?" selected":""}>${t}</option>`).join("")}</select></label></div>`
+    :`<div class="panel-head"><h2>My packaging plans</h2><button type="button" class="primary" data-efa="newform">New packaging plan</button></div>`;
+  const newForm=vendor&&EF.newOpen?`<div class="item"><h3>Start a plan</h3>
+      <div class="row r2"><label>Plan title<input id="efNewTitle" maxlength="160" placeholder="e.g. E5 pole, packaging plan" autocomplete="off"></label><label>HAT part number (if known)<input id="efNewPart" maxlength="80" autocomplete="off"></label></div>
+      <div class="row r2"><label>Contact name<input id="efNewName" maxlength="120" value="${esc(PROFILE.username||"")}" autocomplete="off"></label><label>Contact email (the approval is sent here)<input id="efNewEmail" type="email" maxlength="200" value="${esc(PROFILE.email||"")}" autocomplete="off"></label></div>
+      <div class="hdr-actions"><button type="button" class="primary" data-efa="create">Start plan</button><button type="button" data-efa="newcancel">Cancel</button></div></div>`:"";
+  const rows=EF.list.length?EF.list.map(r=>`<tr><td>${esc(r.title)}</td>${admin?`<td>${esc(r.companies?r.companies.name:"")}</td>`:""}<td class="mono">${esc(r.part_number||"")}</td><td>${efPill(r.status)}</td>
+      <td class="mono">${efDate(admin?r.submitted_at:r.updated_at)}</td><td><button type="button" data-efa="open" data-id="${r.id}">${admin?"Review":"Open"}</button></td></tr>`).join("")
+    :`<tr><td colspan="${admin?6:5}" class="hint">${admin?"No plans match.":"No plans yet. Click New packaging plan to start one."}</td></tr>`;
+  return `<section class="panel">${head}${newForm}<div class="tablewrap"><table><thead><tr><th>Plan</th>${admin?"<th>Vendor</th>":""}<th>Part number</th><th>Status</th><th>${admin?"Submitted":"Updated"}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+function efOpenHtml(){
+  const s=EF.cur,admin=IS_ADMIN,e=EF.edit;
+  const co=s.companies?s.companies.name:"";
+  const note=s.review_comment&&s.status!=="submitted"&&s.status!=="draft"?`<div class="msg ${s.status==="approved"?"ok":"err"}"><b>${esc(EF_STATUS[s.status])}${s.reviewed_at?" on "+efDate(s.reviewed_at):""}.</b> ${esc(s.review_comment)}</div>`:
+    s.status==="approved"?`<div class="msg ok"><b>Approved${s.reviewed_at?" on "+efDate(s.reviewed_at):""}.</b></div>`:"";
+  const top=`<div class="panel-head"><div class="hdr-actions"><button type="button" data-efa="back">Back to the list</button></div>
+    <div>${efPill(s.status)}${co?` <span class="hint">${esc(co)}</span>`:""}${s.submitted_at?` <span class="hint">Submitted ${efDate(s.submitted_at)}</span>`:""}</div></div>`;
+  const checks=`<section class="panel"><h2>ES-015 checks</h2><div id="efChecks">${efChecksHtml()}</div></section>`;
+  const files=`<section class="panel"><div class="step">Step 8</div><h2>Documents and files</h2>
+    <p class="hint">Upload spec sheets for every component, material compliance and sustainability documents, test reports and the label design.</p><div id="efFiles">${efFilesHtml()}</div></section>`;
+  let actions="";
+  if(e)actions=`<section class="panel"><div class="hdr-actions"><button type="button" data-efa="save">Save draft</button><button type="button" class="primary" data-efa="submit">${EF.arm==="submit"?"Click again to submit to HAT":"Submit for review"}</button></div>
+    <p class="hint">Saving keeps your work. Submitting sends the plan to HAT for approval and locks it until HAT replies. You will get an email at the contact address when it is approved.</p></section>`;
+  let review="";
+  if(admin&&s.status==="submitted")review=`<section class="panel"><h2>Your decision</h2>
+    <label>Comment to the vendor (required to ask for changes or reject)<textarea id="efNote" rows="3" maxlength="2000"></textarea></label>
+    <div class="hdr-actions"><button type="button" class="primary" data-efa="approve">${EF.arm==="approve"?"Click again to approve and email the vendor":"Approve"}</button><button type="button" data-efa="changes">Ask for changes</button><button type="button" data-efa="reject">${EF.arm==="reject"?"Click again to reject":"Reject"}</button></div>
+    <p class="hint">Approving emails ${esc(s.contact_email)} right away.</p></section>`;
+  else if(admin&&s.status==="approved")review=`<section class="panel"><h2>Approval email</h2><p class="hint">${s.approval_emailed_at?"Sent to "+esc(s.contact_email)+" on "+efDate(s.approval_emailed_at)+".":"Not sent yet."}</p>
+    <div class="hdr-actions"><button type="button" class="primary" data-efa="resend">${s.approval_emailed_at?"Send it again":"Send approval email"}</button><button type="button" data-efa="mailto">Write it in my email program</button></div></section>`;
+  return top+note+review+checks+efFormHtml()+files+actions;
+}
+function efRender(){
+  const keep=window.scrollY,b=$("efBody");
+  b.innerHTML=EF.cur&&EF.w?efOpenHtml():efListHtml();
+  $("efHdrActions").hidden=!(EF.cur&&EF.w);
+  $("efSub").textContent=IS_ADMIN?"Packaging plans sent in by vendors. Open one to review it, then approve it, ask for changes or reject it."
+    :"Enter your packaging plan for HAT. Save a draft any time, upload your documents, then submit it for review. HAT emails you when it is approved.";
+  window.scrollTo(0,keep);
+}
+async function efLoadList(){
+  if(!sb||!PROFILE||EF.loading)return;
+  EF.loading=true;
+  let q=sb.from("ef008_submissions").select("id,company_id,status,title,part_number,contact_name,contact_email,submitted_at,updated_at,reviewed_at,companies(name)").order("updated_at",{ascending:false}).limit(200);
+  if(IS_ADMIN&&EF.filter!=="all")q=q.eq("status",EF.filter);
+  const {data,error}=await q;EF.loading=false;
+  if(error){efMsg("Couldn't load the plans. Has supabase/ef008.sql been run? ("+error.message+")","err");return}
+  EF.list=data;EF.loaded=true;if(!EF.cur)efRender();
+}
+function efPage(){efMsg("");if(!EF.loaded)efLoadList();efRender()}
+async function efOpen(id){
+  const [r,f]=await Promise.all([sb.from("ef008_submissions").select("*,companies(name)").eq("id",id).single(),
+    sb.from("ef008_files").select("*").eq("submission_id",id).order("created_at")]);
+  if(r.error||f.error){efMsg("Couldn't open that plan: "+((r.error||f.error).message),"err");return}
+  const s=r.data,b=efBlank(),sd=s.data||{},d={};
+  for(const k of Object.keys(b))d[k]=Array.isArray(b[k])?(Array.isArray(sd[k])&&sd[k].length?sd[k]:b[k]):(b[k]&&typeof b[k]==="object"?Object.assign({},b[k],sd[k]||{}):(sd[k]??b[k]));
+  d.label.fields=d.label.fields||{};d.label.std=d.label.std||{};
+  EF.cur=s;EF.files=f.data;EF.dirty=false;EF.arm="";
+  EF.w={meta:{title:s.title||"",part_number:s.part_number||"",contact_name:s.contact_name||"",contact_email:s.contact_email||""},d};
+  EF.edit=isVendorUser()&&(s.status==="draft"||s.status==="changes_requested");
+  efMsg("");efRender();window.scrollTo(0,0);
+}
+async function efSave(extra){
+  const w=EF.w,s=EF.cur;
+  const row={title:w.meta.title.trim(),part_number:w.meta.part_number.trim()||null,contact_name:w.meta.contact_name.trim()||null,contact_email:w.meta.contact_email.trim(),data:w.d,...(extra||{})};
+  if(!row.title)throw new Error("Give the plan a title.");
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.contact_email))throw new Error("Enter a valid contact email.");
+  const {data,error}=await sb.from("ef008_submissions").update(row).eq("id",s.id).select("*,companies(name)").single();
+  if(error)throw error;
+  EF.cur=data;EF.dirty=false;
+}
+const efErr=async e=>{
+  try{if(e&&e.context&&typeof e.context.text==="function"){const t=await e.context.text();try{return JSON.parse(t).error||t}catch(_){return t}}}catch(_){}
+  return (e&&e.message)||String(e);
+};
+async function efUpload(){
+  const file=$("efFile").files[0],kind=$("efKind").value;
+  if(!file)return efMsg("Choose a file first.","err");
+  if(file.size>20*1024*1024)return efMsg("That file is over 20 MB. Please send a smaller one.","err");
+  const s=EF.cur,path=`${s.company_id}/${s.id}/${crypto.randomUUID()}-${file.name.replace(/[^A-Za-z0-9._-]+/g,"_").slice(-80)}`;
+  efMsg("Uploading...");
+  const up=await sb.storage.from("ef008").upload(path,file,{contentType:file.type||undefined});
+  if(up.error)return efMsg("Couldn't upload: "+up.error.message,"err");
+  const {data,error}=await sb.from("ef008_files").insert({submission_id:s.id,company_id:s.company_id,kind,file_name:file.name.slice(0,200),storage_path:path,size_bytes:file.size,created_by:PROFILE.id}).select().single();
+  if(error){await sb.storage.from("ef008").remove([path]);return efMsg("Couldn't save the file record: "+error.message,"err")}
+  EF.files.push(data);$("efFiles").innerHTML=efFilesHtml();$("efChecks").innerHTML=efChecksHtml();efMsg(file.name+" uploaded.","ok");
+}
+async function efDownload(id){
+  const f=EF.files.find(x=>x.id===id);if(!f)return;
+  const {data,error}=await sb.storage.from("ef008").createSignedUrl(f.storage_path,120,{download:f.file_name});
+  if(error)return efMsg("Couldn't open that file: "+error.message,"err");
+  const a=document.createElement("a");a.href=data.signedUrl;a.download=f.file_name;document.body.appendChild(a);a.click();a.remove();
+}
+async function efNotify(){
+  const {data,error}=await sb.functions.invoke("ef008-notify",{body:{id:EF.cur.id}});
+  if(error){efMsg("Approved, but the email didn't send: "+await efErr(error)+" Use \"Write it in my email program\" to send it yourself.","err");return false}
+  EF.cur.approval_emailed_at=(data&&data.sentAt)||new Date().toISOString();return true;
+}
+async function efReview(decision){
+  const note=($("efNote")||{value:""}).value.trim();
+  if(decision!=="approved"&&!note)return efMsg("Add a comment so the vendor knows what to change.","err");
+  const {error}=await sb.rpc("ef008_review",{sid:EF.cur.id,decision,note:note||null});
+  if(error)return efMsg("Couldn't save your decision: "+error.message,"err");
+  await efOpen(EF.cur.id);
+  if(decision==="approved"){efMsg("Approved. Emailing the vendor...");const ok=await efNotify();if(ok){await efOpen(EF.cur.id);efMsg("Approved, and the approval email was sent to "+EF.cur.contact_email+".","ok")}}
+  else efMsg(decision==="rejected"?"Rejected. The vendor will see your comment when they sign in.":"Sent back for changes. The vendor will see your comment when they sign in.","ok");
+  EF.loaded=false;
+}
+function efMailto(){
+  const s=EF.cur,n=s.contact_name||"";
+  const body=`Hi ${n},\n\nYour EF-008 Packaging Plan "${s.title}"${s.part_number?" (part "+s.part_number+")":""} has been approved by HAT Packaging Engineering.\n${s.review_comment?"\n"+s.review_comment+"\n":""}\nYou can sign in at ${location.origin+location.pathname} to see and download the approved plan.\n\nThanks,\nJamie Lichner\nHAT Packaging Engineering`;
+  location.href="mailto:"+encodeURIComponent(s.contact_email)+"?subject="+encodeURIComponent("EF-008 Packaging Plan approved: "+s.title)+"&body="+encodeURIComponent(body);
+}
+$("efBody").addEventListener("input",e=>{
+  const p=e.target.dataset.ef;if(!p||!EF.w||!EF.edit)return;
+  efSet(p,e.target.type==="checkbox"?e.target.checked:e.target.value);EF.dirty=true;
+  if(e.target.matches("select,input[type=checkbox]")&&(p==="d.label.cat")){efRender();return}
+  const c=$("efChecks");if(c)c.innerHTML=efChecksHtml();
+});
+$("efBody").addEventListener("change",e=>{
+  if(e.target.id==="efFilter"){EF.filter=e.target.value;EF.loaded=false;efLoadList()}
+});
+$("efBody").addEventListener("click",async e=>{
+  const b=e.target.closest("[data-efa]");if(!b||b.disabled)return;const a=b.dataset.efa;
+  const busy=async fn=>{b.disabled=true;try{await fn()}catch(err){efMsg(await efErr(err),"err")}finally{b.disabled=false}};
+  if(a==="newform"){EF.newOpen=true;efRender();return}
+  if(a==="newcancel"){EF.newOpen=false;efRender();return}
+  if(a==="open")return busy(()=>efOpen(b.dataset.id));
+  if(a==="back"){if(EF.dirty&&!confirm("You have changes that aren't saved. Leave without saving?"))return;EF.cur=null;EF.w=null;EF.files=[];EF.dirty=false;EF.arm="";EF.loaded=false;efMsg("");efLoadList();efRender();return}
+  if(a==="create")return busy(async()=>{
+    const title=$("efNewTitle").value.trim(),email=$("efNewEmail").value.trim();
+    if(!title)return efMsg("Give the plan a title.","err");
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return efMsg("Enter a valid contact email.","err");
+    const {data,error}=await sb.from("ef008_submissions").insert({company_id:PROFILE.company_id,created_by:PROFILE.id,created_by_name:PROFILE.username,status:"draft",
+      title,part_number:$("efNewPart").value.trim()||null,contact_name:$("efNewName").value.trim()||null,contact_email:email,data:efBlank()}).select("id").single();
+    if(error)return efMsg("Couldn't start the plan: "+error.message,"err");
+    EF.newOpen=false;await efOpen(data.id);efMsg("Plan started. Fill it in and save a draft any time.","ok");
+  });
+  if(a==="addbom"){EF.w.d.bom.push({type:"other",desc:"",mat:"",L:"",W:"",H:"",rec:"",sup:""});EF.dirty=true;efRender();return}
+  if(a==="delbom"){EF.w.d.bom.splice(+b.dataset.i,1);if(!EF.w.d.bom.length)EF.w.d.bom.push(efBlank().bom[0]);EF.dirty=true;efRender();return}
+  if(a==="save")return busy(async()=>{await efSave();efMsg("Draft saved.","ok")});
+  if(a==="submit"){
+    const miss=efMissing(EF.w,EF.files);
+    if(miss.length){EF.arm="";efRender();return efMsg("Before you submit, fill in: "+miss.join("; ")+".","err")}
+    if(EF.arm!=="submit"){EF.arm="submit";efRender();return}
+    EF.arm="";return busy(async()=>{await efSave({status:"submitted"});EF.edit=false;efRender();window.scrollTo(0,0);EF.loaded=false;efMsg("Submitted. HAT will review it and email you at "+EF.cur.contact_email+" when it is approved.","ok")});
+  }
+  if(a==="upload")return busy(efUpload);
+  if(a==="dl")return busy(()=>efDownload(b.dataset.id));
+  if(a==="delfile")return busy(async()=>{
+    const f=EF.files.find(x=>x.id===b.dataset.id);if(!f)return;
+    const {error}=await sb.from("ef008_files").delete().eq("id",f.id);if(error)throw error;
+    await sb.storage.from("ef008").remove([f.storage_path]);
+    EF.files=EF.files.filter(x=>x.id!==f.id);$("efFiles").innerHTML=efFilesHtml();$("efChecks").innerHTML=efChecksHtml();efMsg("File removed.","ok")});
+  if(a==="approve"){if(EF.arm!=="approve"){EF.arm="approve";const n=$("efNote").value;efRender();$("efNote").value=n;return}EF.arm="";return busy(()=>efReview("approved"))}
+  if(a==="changes"){EF.arm="";return busy(()=>efReview("changes_requested"))}
+  if(a==="reject"){if(EF.arm!=="reject"){EF.arm="reject";const n=$("efNote").value;efRender();$("efNote").value=n;return}EF.arm="";return busy(()=>efReview("rejected"))}
+  if(a==="resend")return busy(async()=>{efMsg("Sending...");if(await efNotify()){await efOpen(EF.cur.id);efMsg("Approval email sent to "+EF.cur.contact_email+".","ok")}});
+  if(a==="mailto")return efMailto();
+});
+window.addEventListener("beforeunload",e=>{if(EF.dirty){e.preventDefault();e.returnValue=""}});
+
+/* EF-008 PDF: the plan as the vendor entered it, the ES-015 checks, the files list and HAT's decision. */
+async function buildEfPdf(){
+  if(!EF.cur||!EF.w)throw new Error("open a packaging plan first");
+  const {jsPDF}=window.jspdf,doc=new jsPDF({unit:"pt",format:"letter"}),PW=612,PH=792,M=40,CW=PW-2*M;
+  const ink=[29,35,43],muted=[91,102,114],w=EF.w,d=w.d,s=EF.cur,date=new Date().toLocaleDateString();
+  let y=await pdfHeader(doc,"EF-008 Packaging Plan",`${w.meta.title}  ·  ${EF_STATUS[s.status]}  ·  ${date}`,PW,M);
+  const need=h=>{if(y+h>PH-50){doc.addPage();y=M}};
+  const heading=t=>{need(60);y+=6;doc.setFont("helvetica","bold");doc.setFontSize(13);doc.setTextColor(...ink);doc.text(t.toUpperCase(),M,y+12);
+    doc.setDrawColor(242,183,5);doc.setLineWidth(2);doc.line(M,y+18,M+CW,y+18);y+=30};
+  const table=(head,body,cs)=>{doc.autoTable({startY:y,margin:{left:M,right:M,bottom:50},theme:"grid",styles:{fontSize:8.5,cellPadding:4,textColor:ink,lineColor:[211,216,222]},
+    headStyles:{fillColor:[29,35,43],textColor:255,fontStyle:"bold"},head:head?[head]:undefined,body,columnStyles:cs||{}});y=doc.lastAutoTable.finalY+14};
+  const kv=rows=>table(null,rows,{0:{fontStyle:"bold",cellWidth:170}});
+  const yn=v=>v?"Yes":"Not confirmed",cat=(EF_LABEL[d.label.cat]||{}).name||"";
+  const a=efAnalyze(w,EF.files),k=a.calc,pal=(EF_PALLETS.find(p=>p[0]===d.pallet.kind)||[,""])[1];
+  heading("Vendor and item");
+  kv([["Vendor",(s.companies&&s.companies.name)||""],["Contact",`${w.meta.contact_name}  ${w.meta.contact_email}`],["HAT part number",w.meta.part_number],["Item description",d.item.desc],["Product category",d.item.category],
+    ["PO / revision",`${d.item.po}  /  ${d.item.rev}`],["Qty per carton",d.item.qtyPerCarton],["Country of manufacture",d.item.origin]]);
+  heading("Packaging bill of materials");
+  table(["Type","Component","Material","L x W x H in","Recycled %","Supplier"],d.bom.filter(r=>r.desc||r.mat).map(r=>[(EF_COMP.find(c=>c[0]===r.type)||[,r.type])[1],r.desc,r.mat,[r.L,r.W,r.H].filter(x=>x!=="").join(" x "),r.rec,r.sup]));
+  heading("Carton, Ti:Hi and pallet");
+  kv([["Carton",`${d.carton.type}  ·  ${d.carton.L} x ${d.carton.W} x ${d.carton.H} in outside  ·  ${d.carton.lb} lb  ·  ECT ${d.carton.ect}`],["Carton size (2L + 2W + 2D)",isFinite(k.size)?efFmt(k.size)+" in":""],
+    ["Team Lift message (over 50 lb)",d.carton.teamLift?"Yes":"No"],["Carton notes",d.carton.notes],
+    ["Pallet",pal],["Ti x Hi",`${d.pallet.ti} x ${d.pallet.hi}${isFinite(k.per)?`  =  ${efFmt(k.per,0)} cartons`:""}`],["Height with product",isFinite(k.height)?efFmt(k.height)+" in (max 48)":""],
+    ["Load weight",isFinite(k.weight)?efFmt(k.weight,0)+" lb (max 1,500)":""],["Pallet notes",d.pallet.notes]]);
+  heading("Label design");
+  const lc=EF_LABEL[d.label.cat];
+  kv([["Category",cat],["Placement",lc?lc.place:""]]);
+  if(lc)table(["Required on the label","Confirmed"],lc.fields.map((t,i)=>[t,yn(d.label.fields[i])]),{1:{cellWidth:90}});
+  table(["Label standard","Confirmed"],EF_LABEL_STD.map((t,i)=>[t,yn(d.label.std[i])]),{1:{cellWidth:90}});
+  heading("Testing");
+  kv([["Test",(EF_TESTS.find(t=>t[0]===d.test.std)||[,""])[1]],["Result",d.test.result],["Notes",d.test.notes]]);
+  heading("Compliance statements");
+  table(["Statement","Confirmed"],EF_DECL.map((t,i)=>[t,yn(d.decl[i])]),{1:{cellWidth:90}});
+  if(d.notes){doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(...ink);const t=doc.splitTextToSize("Vendor notes: "+d.notes,CW);need(t.length*11+6);doc.text(t,M,y);y+=t.length*11+10}
+  heading("Uploaded files");
+  table(["Type","File"],EF.files.length?EF.files.map(f=>[(EF_KINDS.find(x=>x[0]===f.kind)||[,f.kind])[1],f.file_name]):[["","None"]]);
+  heading("ES-015 checks");
+  table(["","Finding"],a.out.length?a.out.map(x=>[x.lvl==="err"?"FIX":"CHECK",x.t]):[["","Nothing flagged."]],{0:{cellWidth:48,fontStyle:"bold"}});
+  heading("HAT review");
+  kv([["Status",EF_STATUS[s.status]],["Reviewed",s.reviewed_at?new Date(s.reviewed_at).toLocaleDateString():""],["Comment",s.review_comment||""]]);
+  pdfFooter(doc,`EF-008 Packaging Plan  ·  ${date}  ·  Application conceived and built by: Jamie Lichner`,PW,PH,M);
+  return doc;
+}
+wirePdf({dl:"efPdfBtn",pr:"efPdfPrint",msg:"efPdfMsg",build:buildEfPdf,file:()=>`EF-008-${slug(EF.w?EF.w.meta.title:"plan")}-${today()}.pdf`});
+
 /* ---------- PAGES ---------- */
-const PAGES={builder:"builderPage",compare:"comparePage",ship:"shipPage",boxes:"boxesPage",labels:"labelsPage",redwood:"redwoodPage",parts:"partsPage"};
-const PAGE_OK={builder:()=>true,compare:canBoxTools,ship:canBoxTools,boxes:canBoxTools,labels:canLabels,redwood:canManage,parts:()=>true};
+const PAGES={builder:"builderPage",compare:"comparePage",ship:"shipPage",boxes:"boxesPage",labels:"labelsPage",redwood:"redwoodPage",parts:"partsPage",ef008:"ef008Page"};
+const PAGE_OK={builder:()=>!isVendorUser(),compare:canBoxTools,ship:canBoxTools,boxes:canBoxTools,labels:canLabels,redwood:canManage,parts:()=>!isVendorUser(),ef008:()=>isVendorUser()||IS_ADMIN};
 function applyRole(){
   renderLib();
   SHIPS=[];SHPCUR=null;shpArm=shpDelArm=null;shpLoad();
   LBLIB=[];lbLibStarted=false;lbRenderLib(); // reloads for this account when the label page opens
   RWLIB=[];rwLibStarted=false;rwRenderLib();RWRES=[];rwResStarted=false;rwRenderSaved();
   rpInv.state="idle";rpInv.rows=[]; // the stocked boxes reload for this account when Replacement Part opens
+  Object.assign(EF,{list:[],loaded:false,cur:null,w:null,files:[],newOpen:false,dirty:false,arm:""}); // EF-008 reloads for this account
+  document.querySelector('.pagenav [data-page="ef008"]').textContent=IS_ADMIN?"EF-008 Plans":"EF-008 Packaging Plan";
   document.querySelectorAll(".pagenav button").forEach(b=>b.hidden=!PAGE_OK[b.dataset.page]());
   // show the page tabs whenever this role can open more than the builder
   document.querySelector(".pagenav").hidden=Object.keys(PAGE_OK).filter(k=>PAGE_OK[k]()).length<2;
   showPage(location.hash.slice(1));
 }
 function showPage(pg){
-  if(!PAGE_OK[pg])pg="builder";
+  const home=isVendorUser()?"ef008":"builder"; // vendors only have the EF-008 page
+  if(isVendorUser())pg=home;
+  if(!PAGE_OK[pg])pg=home;
   if(!PAGE_OK[pg]()){
     // Not allowed for this role (or still signing in): show the builder but keep the link,
     // so #boxes still opens once an engineer's account has loaded.
-    for(const k in PAGES)$(PAGES[k]).hidden=k!=="builder";
-    document.querySelectorAll(".pagenav button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.page==="builder"));
+    for(const k in PAGES)$(PAGES[k]).hidden=k!==home;
+    document.querySelectorAll(".pagenav button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.page===home));
     if(PROFILE&&location.hash)history.replaceState(null,"",location.pathname+location.search);
     return}
   for(const k in PAGES)$(PAGES[k]).hidden=pg!==k;
   if(pg==="boxes"&&!bfStarted){bfStarted=true;bfInit()}
   if(pg==="labels"){lbRender();if(!lbLibStarted&&PROFILE){lbLibStarted=true;lbLoadLib()}}
   if(pg==="redwood"){if(!bfStarted){bfStarted=true;bfInit()}rwStarted=true;rwRun();if(!rwLibStarted&&PROFILE){rwLibStarted=true;rwLoadLib()}if(!rwResStarted&&PROFILE){rwResStarted=true;rwLoadSaved()}}
+  if(pg==="ef008")efPage();
   if(pg==="parts"){rpStarted=true;if(rpInv.state==="idle"&&PROFILE)rpLoadInv();rpRun()}
   if(pg==="labels"&&!lbFocus){lbFocus=true;window.addEventListener("focus",()=>{if(PROFILE&&!$("labelsPage").hidden)lbLoadLib()})}
   document.querySelectorAll(".pagenav button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.page===pg));
