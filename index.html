@@ -5047,14 +5047,16 @@ function paintFiles(force){
     const href=r.id?'':(/^https:\/\//.test(r.url||'')?r.url:'');
     const nm=esc(r.name||what);
     if(r.path)return`<li class="spl">${r.img&&/^\/_blob\/[a-z0-9]+$/.test(r.img)?`<a class="spv" data-blob-href="${esc(r.img.slice(7))}" target="_blank" rel="noopener"><img data-blob-src="${esc(r.img.slice(7))}" alt="Preview of ${nm}" loading="lazy"></a>`:''}<div>${nm} <code class="pth">${esc(r.path)}</code> <button type="button" class="btn sm" data-copy="${i}">Copy path</button>${ed?`<button type="button" class="x" data-rm-file="${i}" aria-label="Remove ${nm}">×</button>`:''}</div></li>`;
+    if(r.id&&/^image\//.test(r.type||''))return`<li class="spl"><a class="spv" data-blob-href="${esc(r.id)}" target="_blank" rel="noopener"><img data-blob-src="${esc(r.id)}" alt="${nm}" loading="lazy"></a><div><a data-blob-href="${esc(r.id)}" target="_blank" rel="noopener">${nm}</a>${ed?`<button type="button" class="x" data-rm-file="${i}" aria-label="Remove ${nm}">×</button>`:''}</div></li>`;
     return`<li>${r.id?`<a data-blob-href="${esc(r.id)}" target="_blank" rel="noopener">${nm}</a>`:href?`<a href="${esc(href)}" target="_blank" rel="noopener">${nm}</a>`:nm}${ed?`<button type="button" class="x" data-rm-file="${i}" aria-label="Remove ${nm}">×</button>`:''}</li>`;
   }).join('');
   el.innerHTML=(rows?`<ul class="flist">${rows}</ul>`:`<p class="none">No ${what} added yet.</p>`)
    +(ed?`<div class="form"><label for="rName">Name</label><input id="rName" type="text" placeholder="${key==='specs'?'e.g. Box spec sheet rev B':'e.g. ISTA 3A report, Nov 2026'}"><label for="rUrl">Link (SharePoint or any https address)</label><input id="rUrl" type="url" placeholder="https://"><button id="rAdd" class="btn" type="button">Add link</button></div>`:'')
-   +(ed&&cap.assets?`<div class="form"><label for="rFile">Or upload a file</label><input id="rFile" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt"></div>`:'');
+   +(ed&&cap.assets?`<div class="dz" data-zone="${key}" tabindex="0">Or add the ${what} itself: click here, then press Ctrl+V to paste a copied file or a screenshot, drop files here, or choose files.<div class="form"><label for="rFile">Upload ${what}s</label><input id="rFile" type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,image/png,image/jpeg,image/webp,image/gif"></div></div>`:'');
 }
 let pasteTo=null;
-const target=()=>pasteTo||((cur.data.hero&&cur.data.hero.id)?'images':'hero');
+const target=()=>pasteTo||((cur.col==='parts'||(cur.data.hero&&cur.data.hero.id))?'images':'hero');
+const fileZone=z=>z==='reports'||z==='specs';
 function markArmed(){R.querySelectorAll('.dz').forEach(el=>el.classList.toggle('armed',el.getAttribute('data-zone')===target()));}
 function paintHero(force){
   const el=$('dHero');if(!el||(!force&&busy(el)))return;
@@ -5191,7 +5193,7 @@ async function uploadFiles(files,key){
   if(key==='hero')files=files.slice(0,1);
   msg('Uploading…');const out=[];
   for(const f of files){
-    try{const r=await cap.assets.upload(f);out.push({id:r.id,name:f.name});}
+    try{const r=await cap.assets.upload(f);out.push(f.type?{id:r.id,name:f.name,type:f.type}:{id:r.id,name:f.name});}
     catch(e){msg('Upload failed for '+f.name+': '+((e&&e.message)||'try again'));}
   }
   if(!out.length)return;
@@ -5318,6 +5320,7 @@ dv.addEventListener('input',e=>{
 });
 /* paste a screenshot (Ctrl+V) or drop images onto the page */
 const imgFiles=list=>[...list].filter(f=>f&&/^image\//.test(f.type));
+const anyFiles=list=>[...list].filter(f=>f&&f.size>0);
 const named=(files)=>files.map((f,i)=>{
   if(f.name&&!/^image\.(png|jpe?g|gif|webp)$/i.test(f.name))return f;
   const ext=(f.type.split('/')[1]||'png').replace('jpeg','jpg');
@@ -5326,15 +5329,16 @@ const named=(files)=>files.map((f,i)=>{
 });
 document.addEventListener('paste',e=>{
   if(!visible()||!inDetail||!editable()||!cap.assets||!e.clipboardData)return;
-  let files=imgFiles(e.clipboardData.files||[]);
-  if(!files.length)files=imgFiles([...(e.clipboardData.items||[])].filter(i=>i.kind==='file').map(i=>i.getAsFile()));
-  if(!files.length)return;
+  const z=target(),pick=fileZone(z)?anyFiles:imgFiles;
+  let files=pick(e.clipboardData.files||[]);
+  if(!files.length)files=pick([...(e.clipboardData.items||[])].filter(i=>i.kind==='file').map(i=>i.getAsFile()));
+  if(!files.length){if(fileZone(z))msg('Nothing to paste. Copy the report file (or take a screenshot), then click the box and press Ctrl+V.');return;}
   e.preventDefault();uploadFiles(named(files),target());
 });
-dv.addEventListener('dragover',e=>{if(editable()&&cap.assets&&e.target.closest('#dImg,#dHero'))e.preventDefault();});
+dv.addEventListener('dragover',e=>{if(editable()&&cap.assets&&e.target.closest('#dImg,#dHero,#dReport'))e.preventDefault();});
 dv.addEventListener('drop',e=>{
-  if(!(editable()&&cap.assets&&e.target.closest('#dImg,#dHero')))return;
-  const key=e.target.closest('#dHero')?'hero':'images',files=imgFiles(e.dataTransfer?e.dataTransfer.files:[]);
+  if(!(editable()&&cap.assets&&e.target.closest('#dImg,#dHero,#dReport')))return;
+  const rep=!!e.target.closest('#dReport'),key=rep?fileKey():e.target.closest('#dHero')?'hero':'images',files=(rep?anyFiles:imgFiles)(e.dataTransfer?e.dataTransfer.files:[]);
   e.preventDefault();if(files.length)uploadFiles(named(files),key);
 });
 $('newItem').addEventListener('click',()=>{editMode=true;go('#new');});
