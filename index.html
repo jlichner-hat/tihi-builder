@@ -5009,7 +5009,7 @@ ${HDR}
 <section class="ds"><h3>Packaged images</h3><div id="dImg"></div></section>
 <section class="ds"><h3>Packaging materials</h3><div id="dMats"></div></section>
 <section class="ds"><h3>Sizes and weights</h3><div id="dSizes"></div></section>
-<section class="ds"><h3>Ti:Hi results</h3><h4>Calculated</h4><div id="dCalc"></div><h4>Tested results</h4><div id="dTihi"></div></section>
+<section class="ds"><h3>Ti:Hi results</h3><h4>Calculated</h4><div id="dCalc"></div><h4>Pallets in a container</h4><div id="dCont"></div><h4>Tested results</h4><div id="dTihi"></div></section>
 <section class="ds"><h3>Testing requirements</h3><div id="dTest"></div></section>
 <section class="ds"><h3>Test report</h3><div id="dReport"></div></section>
 ${s.custom?'<section class="ds"><h3>Manage item</h3><div id="dMeta"></div></section>':''}
@@ -5089,6 +5089,36 @@ function paintCalc(){
   if(el.dataset.sig===sig)return;
   el.dataset.sig=sig;el.innerHTML=calcHTML(s);
 }
+/* Qty shipped on pallets in a container: the calculated pallet (48 x 40, GMA 5.5 in, 45 lb tare) on the
+   container floor (guillotine pattern, pallets may turn), optionally stacked, held to the payload. */
+const CONTS=[["c20","20 ft container",TRUCKS.c20],["c40","40 ft container",TRUCKS.c40],["c40hc","40 ft high cube",TRUCKS.c40hc],["c45hc","45 ft high cube",TRUCKS.c45hc],["c53","53 ft container",TRUCKS.c53],["t53","53 ft trailer",TRUCKS["53"]],["t48","48 ft trailer",TRUCKS["48"]]];
+const PALH=5.5,PALTARE=45;
+const contPref={k:"c40hc",stack:false};
+try{Object.assign(contPref,JSON.parse(localStorage.getItem("tihi.pkgCont")||"{}"));}catch(e){}
+function contCalc(r,C,stack){
+  const fl=layerPlan(C.L,C.W,PAL.L,PAL.W),ph=PALH+r.height;
+  const lv=ph>C.H?0:stack?Math.max(1,Math.floor((C.H+1e-9)/ph)):1;
+  const palWt=(r.wt||0)+PALTARE;
+  let pallets=fl.n*lv,limit=stack&&lv>1?`${lv} high`:"floor space";
+  if(r.wt&&pallets*palWt>C.max){pallets=Math.floor(C.max/palWt);limit="weight";}
+  return{floor:fl.n,lv,pallets,units:pallets*r.units,ph,gross:r.wt?pallets*palWt:null,rects:fl.rects,limit};
+}
+function contSVG(C,c){
+  const boxes=c.rects.map(q=>`<rect x="${r1(q.x)}" y="${r1(q.y)}" width="${q.w}" height="${q.h}"/>`).join('');
+  return`<svg class="topv" viewBox="-6 -8 ${r1(C.L+12)} ${r1(C.W+14)}" role="img" aria-label="Container floor from above: ${c.floor} pallet positions"><rect class="tp-pal" x="0" y="0" width="${C.L}" height="${C.W}"/><g class="tp-box">${boxes}</g><text x="${C.L/2}" y="-2.5" text-anchor="middle" style="font-size:7px">${r1(C.L)} in</text></svg>`;
+}
+function paintCont(force){
+  const el=$('dCont'),s=curItem();if(!el||!s)return;
+  const rows=calcRows(s).filter(r=>r.ok),sig=JSON.stringify([rows.map(r=>[r.ti,r.hi,r.wt]),contPref]);
+  if(!force&&el.dataset.sig===sig)return;el.dataset.sig=sig;
+  if(!rows.length){el.innerHTML='<p class="none">Needs an outside size to work out the pallet first.</p>';return;}
+  const C=(CONTS.find(x=>x[0]===contPref.k)||CONTS[2]);
+  const T=C[2],res=rows.map(r=>({r,c:contCalc(r,T,contPref.stack)}));
+  el.innerHTML=`<div class="tg"><div><label for="cSel">Container</label><select id="cSel">${CONTS.map(([k,l,t])=>`<option value="${k}"${k===C[0]?' selected':''}>${esc(l)} (${r1(t.L)} × ${r1(t.W)} × ${r1(t.H)} in)</option>`).join('')}</select></div><div><label for="cStack">Stacking</label><select id="cStack"><option value="0"${contPref.stack?'':' selected'}>Single, no stacking</option><option value="1"${contPref.stack?' selected':''}>Stack pallets if they fit</option></select></div></div>`
+   +`<div class="tw"><table><thead><tr><th>Package</th><th>Pallets</th><th>Units per container</th><th>Pallet height (in)</th><th>Gross weight (lb)</th><th>Limited by</th></tr></thead><tbody>${res.map(({r,c})=>`<tr><td>${esc(r.label)}</td><td class="mono">${c.pallets}${c.lv>1?` <span class="none">(${c.floor} × ${c.lv})</span>`:''}</td><td class="mono"><b>${c.units}</b></td><td class="mono">${r1(c.ph)}</td><td class="mono">${c.gross!=null?Math.round(c.gross).toLocaleString():'<span class="none">No weight</span>'}</td><td>${c.lv?esc(c.limit):'<span class="none">Pallet taller than the container</span>'}</td></tr>`).join('')}</tbody></table></div>`
+   +(res[0].c.floor?`<figure class="tihi" style="margin-top:10px">${contSVG(T,res[0].c)}<div class="cap" style="font-size:12px;color:var(--mute);text-align:center">Floor plan from above, ${res[0].c.floor} pallet positions</div></figure>`:'')
+   +`<p class="note">Uses the calculated pallet above on a ${PAL.L} × ${PAL.W} in pallet, ${PALH} in tall and ${PALTARE} lb, so pallet height and weight here include the pallet. Pallets may be turned on the floor, with no gaps for bracing. ${esc(C[1])} payload limit ${T.max.toLocaleString()} lb. Product weight comes from the package weight above.</p>`;
+}
 function paintSizes(force){
   const el=$('dSizes'),s=curItem();if(!el||!s)return;
   const vs=variantsOf(s),ed=editable();
@@ -5147,7 +5177,7 @@ function rebuildSkus(){
   SKUS=BASE.concat(Object.entries(customDocs).map(([slug,c])=>({...c,slug,custom:true,rng:rngOf(c),v:(c.v&&c.v.length)?c.v:[{parts:[]}]})));
 }
 function paintDyn(force){
-  paintHint();paintHero(force);paintTest(force);paintFiles(force);paintImages(force);paintSizes(force);paintCalc();paintMats(force);paintTihi(force);paintMeta(force);markArmed();
+  paintHint();paintHero(force);paintTest(force);paintFiles(force);paintImages(force);paintSizes(force);paintCalc();paintCont(force);paintMats(force);paintTihi(force);paintMeta(force);markArmed();
 }
 function ensureSub(){
   if(!inDetail||!cap.db||cur.unsub||cur.col==='new')return;
@@ -5307,6 +5337,12 @@ dv.addEventListener('click',async e=>{
 });
 const arm=e=>{const z=e.target.closest&&e.target.closest('[data-zone]');if(z){pasteTo=z.getAttribute('data-zone');markArmed();}};
 dv.addEventListener('click',arm);dv.addEventListener('focusin',arm);
+dv.addEventListener('change',e=>{
+  if(e.target.id==='cSel'||e.target.id==='cStack'){
+    if(e.target.id==='cSel')contPref.k=e.target.value;else contPref.stack=e.target.value==='1';
+    try{localStorage.setItem("tihi.pkgCont",JSON.stringify(contPref));}catch(err){}
+    paintCont(true);}
+});
 dv.addEventListener('change',async e=>{
   const t=e.target;
   if(t.id==='hFile'){const f=[...t.files];t.value='';pasteTo='hero';await uploadFiles(f,'hero');return;}
