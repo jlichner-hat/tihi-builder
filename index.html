@@ -5006,12 +5006,12 @@ ${(s.review||[]).map(n=>`<p class="check"><b>Check</b>${esc(n)}</p>`).join('')}
 ${HDR}
 <section class="ds"><h3>Item image</h3><div id="dHero"></div></section>
 <section class="ds"><h3>Monitor sizes and weight ranges</h3><div class="tiles"><div class="tile"><span>Monitor sizes</span><b>${mon?esc(mon):'—'}</b></div><div class="tile"><span>Weight range</span><b>${wr?esc(wr):'—'}</b></div></div>${wr||mon?'':`<p class="note">${na}</p>`}</section>
-<section class="ds"><h3>Testing requirements</h3><div id="dTest"></div></section>
-<section class="ds"><h3>Test report</h3><div id="dReport"></div></section>
 <section class="ds"><h3>Packaged images</h3><div id="dImg"></div></section>
 <section class="ds"><h3>Packaging materials</h3><div id="dMats"></div></section>
 <section class="ds"><h3>Sizes and weights</h3><div id="dSizes"></div></section>
 <section class="ds"><h3>Ti:Hi results</h3><h4>Calculated</h4><div id="dCalc"></div><h4>Tested results</h4><div id="dTihi"></div></section>
+<section class="ds"><h3>Testing requirements</h3><div id="dTest"></div></section>
+<section class="ds"><h3>Test report</h3><div id="dReport"></div></section>
 ${s.custom?'<section class="ds"><h3>Manage item</h3><div id="dMeta"></div></section>':''}
 </div>`;
 }
