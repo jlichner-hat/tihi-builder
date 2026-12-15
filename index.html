@@ -5068,6 +5068,7 @@ function paintFiles(force){
     const href=r.id?'':(/^https:\/\//.test(r.url||'')?r.url:'');
     const nm=esc(r.name||what);
     if(r.path)return`<li class="spl">${r.img&&/^\/_blob\/[a-z0-9]+$/.test(r.img)?`<a class="spv" data-blob-href="${esc(r.img.slice(7))}" target="_blank" rel="noopener"><img data-blob-src="${esc(r.img.slice(7))}" alt="Preview of ${nm}" loading="lazy"></a>`:''}<div>${nm} <code class="pth">${esc(r.path)}</code> <button type="button" class="btn sm" data-copy="${i}">Copy path</button>${ed?`<button type="button" class="x" data-rm-file="${i}" aria-label="Remove ${nm}">×</button>`:''}</div></li>`;
+    if(r.id&&r.img&&/^\/_blob\/[a-z0-9]+$/.test(r.img))return`<li class="spl"><a class="spv" data-blob-href="${esc(r.id)}" target="_blank" rel="noopener" title="Open ${nm}"><img data-blob-src="${esc(r.img.slice(7))}" alt="Preview of ${nm}" loading="lazy"></a><div><a data-blob-href="${esc(r.id)}" target="_blank" rel="noopener">${nm}</a>${ed?`<button type="button" class="x" data-rm-file="${i}" aria-label="Remove ${nm}">×</button>`:''}</div></li>`;
     if(r.id&&/^image\//.test(r.type||''))return`<li class="spl"><a class="spv" data-blob-href="${esc(r.id)}" target="_blank" rel="noopener"><img data-blob-src="${esc(r.id)}" alt="${nm}" loading="lazy"></a><div><a data-blob-href="${esc(r.id)}" target="_blank" rel="noopener">${nm}</a>${ed?`<button type="button" class="x" data-rm-file="${i}" aria-label="Remove ${nm}">×</button>`:''}</div></li>`;
     return`<li>${r.id?`<a data-blob-href="${esc(r.id)}" target="_blank" rel="noopener">${nm}</a>`:href?`<a href="${esc(href)}" target="_blank" rel="noopener">${nm}</a>`:nm}${ed?`<button type="button" class="x" data-rm-file="${i}" aria-label="Remove ${nm}">×</button>`:''}</li>`;
   }).join('');
@@ -5246,12 +5247,34 @@ function route(){
   if(p){openDetail('parts',p.k,partHTML(p));return;}
   closeDetail();
 }
+/* first page of an uploaded PDF becomes a JPEG preview, rendered in the browser with pdf.js */
+const isPdf=f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name||'');
+let pdfLib=null;
+function loadPdfJs(){
+  if(!pdfLib)pdfLib=new Promise((res,rej)=>{const V='3.11.174',sc=document.createElement('script');sc.src=`https://cdn.jsdelivr.net/npm/pdfjs-dist@${V}/build/pdf.min.js`;
+    sc.onload=()=>{const L=window.pdfjsLib;if(!L)return rej(new Error('pdf.js missing'));L.GlobalWorkerOptions.workerSrc=`https://cdn.jsdelivr.net/npm/pdfjs-dist@${V}/build/pdf.worker.min.js`;res(L);};
+    sc.onerror=()=>{pdfLib=null;rej(new Error('pdf.js failed to load'));};document.head.appendChild(sc);});
+  return pdfLib;
+}
+async function pdfThumb(f){
+  try{
+    const L=await loadPdfJs(),pdf=await L.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise,pg=await pdf.getPage(1);
+    const w0=pg.getViewport({scale:1}).width,vp=pg.getViewport({scale:Math.min(3,1400/w0)});
+    const c=document.createElement('canvas');c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);
+    const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+    await pg.render({canvasContext:ctx,viewport:vp}).promise;pdf.destroy();
+    const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));
+    return b?new File([b],f.name.replace(/\.pdf$/i,'')+' preview.jpg',{type:'image/jpeg'}):null;
+  }catch(e){return null;}
+}
 async function uploadFiles(files,key){
   if(!editable()||!cap.assets||!files.length)return;
   if(key==='hero')files=files.slice(0,1);
   msg('Uploading…');const out=[];
   for(const f of files){
-    try{const r=await cap.assets.upload(f);out.push(f.type?{id:r.id,name:f.name,type:f.type}:{id:r.id,name:f.name});}
+    try{const r=await cap.assets.upload(f);const o=f.type?{id:r.id,name:f.name,type:f.type}:{id:r.id,name:f.name};
+      if(key!=='hero'&&key!=='images'&&isPdf(f)){msg('Making a preview of '+f.name+'…');const t=await pdfThumb(f);if(t){try{const u=await cap.assets.upload(t);o.img='/_blob/'+u.id;}catch(err){}}}
+      out.push(o);}
     catch(e){msg('Upload failed for '+f.name+': '+((e&&e.message)||'try again'));}
   }
   if(!out.length)return;
