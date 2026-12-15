@@ -3392,6 +3392,7 @@ function rwRender(){
   const A=pick&&pick.alt?pick.alt:null,X=pick&&!A?pick.x:null;
   const C=X?{L:X.turn[0],W:X.turn[1],H:X.turn[2]}:{L:(A||I).e[0],W:(A||I).e[1],H:(A||I).e[2]},P=X?X.P:(A||I).P;
   const title=A?`Option ${pick.n}`:X?`${pick.src}: ${esc(X.b.name)}`:"Smallest overpack";
+  L.shown={C,P,title:A?`Option ${pick.n}`:X?`${pick.src}: ${X.b.name}`:"Smallest overpack",inside:A?A.box:X?{L:+X.b.L,W:+X.b.W,H:+X.b.H}:ib,box:X?X.b:null};
   const dimsTxt=A?`${[A.box.L,A.box.W,A.box.H].map(rwN).join(" × ")} in inside · ${fmt(100*L.vol/(A.box.L*A.box.W*A.box.H),0)}% full`:X?`${bfDims(pick.x.b)} in inside`+(L.pad?`, items packed in ${[C.L,C.W,C.H].map(rwN).join(" × ")} after ${rwN(L.pad)} in per side`:""):
     `${[ib.L,ib.W,ib.H].map(rwN).join(" × ")} in inside`+(L.pad?` (packed block ${I.e.map(rwN).join(" × ")} in + ${rwN(L.pad)} in per side)`:"");
   h+=`<section class="panel"><div class="panel-head"><h2>${title}</h2>${pick?`<button type="button" data-rwview="ideal">Back to smallest box</button>`:`<span class="hint">${L.up?"Items kept upright":"Items may be turned any way"}</span>`}</div>
@@ -3406,7 +3407,11 @@ function rwRender(){
     <p class="hint">Sizes are inside dimensions. The picture is one way to pack the items, found by computer; a person may find a tighter one.</p>
     ${X?"":`<div class="lib"><div class="lib-row"><label for="rwBoxName">Add this size to the company box inventory<input id="rwBoxName" autocomplete="off" maxlength="80" value="${esc(rwBoxDefault(A||I))}"></label>
       <button type="button" id="rwAddBox" data-l="${(A||I).box.L}" data-w="${(A||I).box.W}" data-h="${(A||I).box.H}">Add to company boxes</button></div>
-      <p id="rwAddMsg" class="hint" role="status">Adds ${[(A||I).box.L,(A||I).box.W,(A||I).box.H].map(rwN).join(" × ")} in (inside) as a new row in the box inventory Google Sheet.</p></div>`}</section>`;
+      <p id="rwAddMsg" class="hint" role="status">Adds ${[(A||I).box.L,(A||I).box.W,(A||I).box.H].map(rwN).join(" × ")} in (inside) as a new row in the box inventory Google Sheet.</p></div>`}
+    ${rwPkgOk()?`<div class="lib"><div class="lib-row"><label for="rwPkgId">Send to Packaging strategies as item<input id="rwPkgId" autocomplete="off" maxlength="80" value="${esc(rwPkgDefault())}"></label>
+      <label for="rwPkgFam">Family<select id="rwPkgFam">${PKG.fams().map(([k,l])=>`<option value="${esc(k)}"${k==="rdw"?" selected":""}>${esc(l)}</option>`).join("")}</select></label>
+      <button type="button" id="rwPkgSend">Send to Packaging strategies</button></div>
+      <p id="rwPkgMsg" class="hint" role="status">Creates a new item there with this overpack's outside size (${esc($("rwWall").selectedOptions[0].textContent.replace(/ \(.*/,""))} walls), contents weight, bill of materials, yearly quantity, and this packing picture and the pallet picture as its images.</p></div>`:""}</section>`;
   // two more box shapes the search found, drawn smaller under the main picture
   if(L.alts.length){
     const opt=(o,id,name)=>{const v=o.box.L*o.box.W*o.box.H,on=rwView===id;
@@ -3462,6 +3467,30 @@ function rwTihi(){
     <p class="hint">${set}. Outside size is the smallest overpack's inside size plus ${esc(fl)} walls (${wall} in per side). Weight is the contents only.</p>`;
   return {r,build,p,o,dims,b,wall,fl};
 }
+const rwPkgOk=()=>{try{return PKG.canEdit()}catch(e){return false}};
+const rwPkgDefault=()=>{const r=rw.rows.find(r=>String(r.item).trim());return (r?String(r.item).trim()+"-":"RW-")+"OVERPACK"};
+const rwN3=v=>String(+(+v).toFixed(3));
+async function svgFile(svg,name,px){const m=await svgToPng(svg,px);const b=await (await fetch(m.data)).blob();return new File([b],name,{type:"image/jpeg"})}
+$("rwResults").addEventListener("click",async e=>{if(e.target.id!=="rwPkgSend")return;
+  const b=e.target,m=$("rwPkgMsg"),id=$("rwPkgId").value.trim(),L=rwLast,S=L&&L.shown;
+  if(!id){m.textContent="Enter an item number.";return}
+  if(!S){m.textContent="Nothing to send yet.";return}
+  b.disabled=true;m.textContent="Sending...";
+  try{
+    const wall=Math.max(0,num($("rwWall").value,0.1875)),fl=$("rwWall").selectedOptions[0].textContent.replace(/ \(.*/,"");
+    const inside=S.inside,od=[inside.L,inside.W,inside.H].map(v=>rwN3(v+2*wall)).join(" x ");
+    const bom=rw.rows.map((r,k)=>({r,k,n:L.units.filter(u=>u.k===k).length})).filter(x=>x.n);
+    const specs="Redwood overpack: "+bom.map(({r,n})=>`${String(r.item).trim()||"item"}${String(r.desc||"").trim()?" ("+String(r.desc).trim()+")":""} × ${n}`).join(", ");
+    const files=[await svgFile(rwIsoSVG(S.C,S.P,S.title),id+" packing.jpg",1400)];
+    if(L.tihi&&L.tihi.build)files.push(await svgFile(isoSVG(L.tihi.build,L.tihi.o,"Overpack pallet"),id+" pallet.jpg",1400));
+    const notes=[`Inside ${[inside.L,inside.W,inside.H].map(rwN).join(" × ")} in${L.pad?`, ${rwN(L.pad)} in per side`:""}; outside adds ${fl} walls (${wall} in per side).`,
+      `Weight is the contents only (${fmt(L.wt,1)} lb), not the box.`].concat(L.tihi?[`Redwood Ti:Hi ${L.tihi.r.ti}:${L.tihi.r.hi}, ${L.tihi.r.cases} per ${L.tihi.p.name} pallet.`]:[]);
+    const slug=await PKG.createFromRedwood({id,fam:$("rwPkgFam").value,name:"Overpack",specs,qty:rwYear()||null,od,ship:rwN3(L.wt),
+      parts:S.box?[[S.box.name,"Box","inside "+bfDims(S.box)+" in"]]:[],files,noteLines:notes,
+      notes:{inside,wall,flute:fl,pad:L.pad,upright:L.up,bom:bom.map(({r,n})=>({item:String(r.item).trim(),desc:String(r.desc||"").trim(),L:r.L,W:r.W,H:r.H,wt:r.wt,qty:n})),text:notes}});
+    m.innerHTML=`Created. <a href="#pkg/item-${esc(slug)}">Open ${esc(id)} in Packaging strategies</a>`;
+  }catch(err){m.textContent="Couldn't send it: "+((err&&err.message)||err)}
+  b.disabled=false});
 const rwBoxDefault=o=>{const r=rw.rows.find(r=>String(r.item).trim());return (r?String(r.item).trim()+" overpack ":"Overpack ")+[o.box.L,o.box.W,o.box.H].map(v=>rwN(v)).join("x")};
 $("rwResults").addEventListener("click",async e=>{if(e.target.id!=="rwAddBox")return;
   const b=e.target,m=$("rwAddMsg"),name=$("rwBoxName").value.trim();if(!name){m.textContent="Enter a name for the box.";return}
@@ -4767,7 +4796,7 @@ function addPart(pn,kind,note,skuId){
 function reindex(){
   partMap.clear();
   SKUS.forEach(s=>{
-    const bits=[s.id,s.id+'-blk',s.id+'-xxx',s.name||'',s.specs||'',s.rng||'',s.mk||'',FAMS[s.fam]];
+    const bits=[s.id,s.id+'-blk',s.id+'-xxx',s.name||'',s.specs||'',s.rng||'',s.mk||'',FAMS[s.fam]||s.fam];
     variantsOf(s).forEach(v=>{if(v.label)bits.push(v.label);v.parts.forEach(([pn,k,n])=>{bits.push(pn,k,n||'');addPart(pn,k,n,s.id);});});
     (s.notes||[]).forEach(n=>bits.push(n));
     s.hay=bits.join(' ').toLowerCase();s.hayN=norm(s.hay);
@@ -4794,7 +4823,7 @@ const FILTERS=[['all','All'],['h5cfg','H5 configurations'],['h5comp','H5 compone
 let reviewCount=0;
 
 function renderFilters(){
-  $('filters').innerHTML=FILTERS.map(([k,l])=>`<button type="button" class="f" data-fam="${k}" aria-pressed="${state.fam===k}">${l}</button>`).join('')
+  $('filters').innerHTML=FILTERS.map(([k,l])=>`<button type="button" class="f" data-fam="${esc(k)}" aria-pressed="${state.fam===k}">${esc(l)}</button>`).join('')
     +`<button type="button" class="f rev" data-rev="1" aria-pressed="${state.rev}">Needs review (${reviewCount})</button><span class="count" id="count" aria-live="polite"></span>`;
 }
 function variant(v,s){
@@ -4816,7 +4845,7 @@ function variantsOf(s){
 function card(s){
   const fl=s.review||[];
   const suf=s.fam==='h5cfg'&&/^E5-/.test(s.id)?'<span class="suf">-XXX</span>':'';
-  return`<article class="card${fl.length?' flagged':''}" data-open="${esc(s.slug)}"><header>${heroMap[s.slug]?`<img class="th" data-blob-src="${esc(heroMap[s.slug])}" alt="" loading="lazy">`:''}<h3><a class="idl" href="#pkg/item-${esc(s.slug)}"><span class="mono id">${esc(s.id)}${suf}</span></a>${s.name?`<span class="nm">${esc(s.name)}</span>`:''}</h3><div class="tags"><span class="tag">${FAMS[s.fam]}</span>${s.mk?`<span class="tag mk">${esc(s.mk)}</span>`:''}${s.qty!=null?`<span class="tag">Est qty ${s.qty}</span>`:''}<a class="open" href="#pkg/item-${esc(s.slug)}">Open page →</a></div></header>`
+  return`<article class="card${fl.length?' flagged':''}" data-open="${esc(s.slug)}"><header>${heroMap[s.slug]?`<img class="th" data-blob-src="${esc(heroMap[s.slug])}" alt="" loading="lazy">`:''}<h3><a class="idl" href="#pkg/item-${esc(s.slug)}"><span class="mono id">${esc(s.id)}${suf}</span></a>${s.name?`<span class="nm">${esc(s.name)}</span>`:''}</h3><div class="tags"><span class="tag">${esc(FAMS[s.fam]||s.fam)}</span>${s.mk?`<span class="tag mk">${esc(s.mk)}</span>`:''}${s.qty!=null?`<span class="tag">Est qty ${s.qty}</span>`:''}<a class="open" href="#pkg/item-${esc(s.slug)}">Open page →</a></div></header>`
     +(s.specs?`<p class="spec">${esc(s.specs)}</p>`:'')+(s.rng?`<p class="rng">${esc(s.rng)}</p>`:'')
     +variantsOf(s).map(v=>variant(v,s)).join('')
     +(s.notes||[]).map(n=>`<p class="note">${esc(n)}</p>`).join('')
@@ -4971,7 +5000,7 @@ function itemHTML(s){
   const mats=s.v.map(v=>`<div class="mv">${v.label?`<div class="vl">${esc(v.label)}</div>`:''}${v.parts.length?`<div class="tw"><table><thead><tr><th>Type</th><th>Part number</th><th>Note</th><th>How ordered</th></tr></thead><tbody>${v.parts.map(([pn,k,n])=>`<tr><td><span class="k k-${k}">${k}</span></td><td><a class="lnk mono" href="#pkg/part-${esc(pkey(pn))}" title="Open the page for ${esc(pn)}">${esc(pn)}</a></td><td>${esc(n||'')}</td><td>${esc(HOW[pkey(pn)]||'')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="none">No packaging listed on the slides</p>'}</div>`).join('');
   const sizes=`<div class="tw"><table><thead><tr><th>Package</th><th>Outside size${unit}</th><th>Weight</th></tr></thead><tbody>${s.v.map(v=>`<tr><td>${esc(v.label||'Standard')}</td><td class="mono">${v.od?esc(v.od.replace(/ x /g,' × ')):'<span class="none">Not listed</span>'}</td><td class="mono">${v.ship?esc(lb(v.ship)):'<span class="none">Not listed</span>'}</td></tr>`).join('')}</tbody></table></div>`;
   return`<div class="dwrap">${BACK}
-<header class="dh"><h2><span class="mono">${esc(s.id)}</span>${s.name?`<span class="nm">${esc(s.name)}</span>`:''}</h2><div class="tags"><span class="tag">${FAMS[s.fam]}</span>${s.mk?`<span class="tag mk">${esc(s.mk)}</span>`:''}${s.qty!=null?`<span class="tag">Est qty ${s.qty}</span>`:''}</div></header>
+<header class="dh"><h2><span class="mono">${esc(s.id)}</span>${s.name?`<span class="nm">${esc(s.name)}</span>`:''}</h2><div class="tags"><span class="tag">${esc(FAMS[s.fam]||s.fam)}</span>${s.mk?`<span class="tag mk">${esc(s.mk)}</span>`:''}${s.qty!=null?`<span class="tag">Est qty ${s.qty}</span>`:''}</div></header>
 ${s.specs?`<p class="spec">${esc(s.specs)}</p>`:''}
 ${(s.review||[]).map(n=>`<p class="check"><b>Check</b>${esc(n)}</p>`).join('')}
 ${HDR}
@@ -5099,7 +5128,7 @@ function paintMeta(force){
   if(!force&&(busy(el)||el.dataset.done))return;
   el.dataset.done='1';
   const o=(arr,cur)=>arr.map(a=>{const v=Array.isArray(a)?a[0]:a,l=Array.isArray(a)?a[1]:a;return`<option value="${esc(v)}"${v===cur?' selected':''}>${esc(l||'Not set')}</option>`;}).join('');
-  el.innerHTML=`<div class="tg"><div><label for="mName">Name</label><input id="mName" type="text" value="${esc(s.name||'')}"></div><div><label for="mFam">Family</label><select id="mFam">${o(FAMOPT,s.fam)}</select></div><div><label for="mMk">Make or buy</label><select id="mMk">${o(MKS,s.mk||'')}</select></div><div><label for="mQty">Est qty</label><input id="mQty" type="number" min="0" step="1" value="${s.qty!=null?esc(s.qty):''}"></div><div class="wide"><label for="mSpec">Description</label><input id="mSpec" type="text" value="${esc(s.specs||'')}"></div><div><label for="mWr">Weight range</label><input id="mWr" type="text" value="${esc(s.wr||'')}" placeholder="e.g. 0-25 lb each"></div><div><label for="mMon">Monitor sizes</label><input id="mMon" type="text" value="${esc(s.mon||'')}" placeholder='e.g. 24", 27"'></div></div><div class="btns"><button id="mSave" class="btn" type="button">Save details</button><button id="mDel" class="btn danger" type="button">Delete item</button></div><p class="note">This item was created here, so it can be edited and deleted. Deleting also removes its test info. Uploaded files stay in storage.</p>`;
+  el.innerHTML=`<div class="tg"><div><label for="mName">Name</label><input id="mName" type="text" value="${esc(s.name||'')}"></div><div><label for="mFam">Family</label><select id="mFam">${o(FAMOPT,s.fam)}<option value="__new">+ New family…</option></select></div><div id="mFamNewW" hidden><label for="mFamNew">New family name</label><input id="mFamNew" type="text" placeholder="e.g. Cart accessories"></div><div><label for="mMk">Make or buy</label><select id="mMk">${o(MKS,s.mk||'')}</select></div><div><label for="mQty">Est qty</label><input id="mQty" type="number" min="0" step="1" value="${s.qty!=null?esc(s.qty):''}"></div><div class="wide"><label for="mSpec">Description</label><input id="mSpec" type="text" value="${esc(s.specs||'')}"></div><div><label for="mWr">Weight range</label><input id="mWr" type="text" value="${esc(s.wr||'')}" placeholder="e.g. 0-25 lb each"></div><div><label for="mMon">Monitor sizes</label><input id="mMon" type="text" value="${esc(s.mon||'')}" placeholder='e.g. 24", 27"'></div></div><div class="btns"><button id="mSave" class="btn" type="button">Save details</button><button id="mDel" class="btn danger" type="button">Delete item</button></div><p class="note">This item was created here, so it can be edited and deleted. Deleting also removes its test info. Uploaded files stay in storage.</p>`;
 }
 function pkgBlock(){
   return`<div class="pkg" data-pkg><div class="tg"><div class="wide"><label>Package name (optional, for items with more than one package)</label><input class="pLabel" type="text"></div><div><label>Length (in)</label><input class="pL" type="text" inputmode="decimal"></div><div><label>Width (in)</label><input class="pW" type="text" inputmode="decimal"></div><div><label>Height (in)</label><input class="pH" type="text" inputmode="decimal"></div><div><label>Weight (lb)</label><input class="pWt" type="text" inputmode="decimal"></div></div>${matTable([['','Box','']])}<div class="btns"><button type="button" class="btn danger" data-pkg-rm>Remove package</button></div></div>`;
@@ -5107,7 +5136,7 @@ function pkgBlock(){
 function newHTML(){
   const o=arr=>arr.map(a=>{const v=Array.isArray(a)?a[0]:a,l=Array.isArray(a)?a[1]:a;return`<option value="${esc(v)}">${esc(l||'Not set')}</option>`;}).join('');
   return`<div class="dwrap">${BACK}<header class="dh"><h2><span class="nm">New item</span></h2></header>${HDR}
-<section class="ds"><h3>Item</h3><div class="tg"><div><label for="nId">SKU or item number</label><input id="nId" type="text"></div><div><label for="nName">Name</label><input id="nName" type="text"></div><div><label for="nFam">Family</label><select id="nFam">${o(FAMOPT)}</select></div><div><label for="nMk">Make or buy</label><select id="nMk">${o(MKS)}</select></div><div class="wide"><label for="nSpec">Description</label><input id="nSpec" type="text" placeholder="e.g. T/D mount, 14 in pole, single yoke"></div><div><label for="nWr">Weight range</label><input id="nWr" type="text" placeholder="e.g. 0-25 lb each"></div><div><label for="nMon">Monitor sizes</label><input id="nMon" type="text" placeholder='e.g. 24", 27"'></div><div><label for="nQty">Est qty</label><input id="nQty" type="number" min="0" step="1"></div></div></section>
+<section class="ds"><h3>Item</h3><div class="tg"><div><label for="nId">SKU or item number</label><input id="nId" type="text"></div><div><label for="nName">Name</label><input id="nName" type="text"></div><div><label for="nFam">Family</label><select id="nFam">${o(FAMOPT)}<option value="__new">+ New family…</option></select></div><div id="nFamNewW" hidden><label for="nFamNew">New family name</label><input id="nFamNew" type="text" placeholder="e.g. Cart accessories"></div><div><label for="nMk">Make or buy</label><select id="nMk">${o(MKS)}</select></div><div class="wide"><label for="nSpec">Description</label><input id="nSpec" type="text" placeholder="e.g. T/D mount, 14 in pole, single yoke"></div><div><label for="nWr">Weight range</label><input id="nWr" type="text" placeholder="e.g. 0-25 lb each"></div><div><label for="nMon">Monitor sizes</label><input id="nMon" type="text" placeholder='e.g. 24", 27"'></div><div><label for="nQty">Est qty</label><input id="nQty" type="number" min="0" step="1"></div></div></section>
 <section class="ds"><h3>Packages, sizes and materials</h3><div id="pkgs">${pkgBlock()}</div><div class="btns"><button type="button" class="btn alt" data-pkg-add>Add another package</button></div></section>
 <div class="btns"><button id="nCreate" class="btn" type="button">Create item</button></div></div>`;
 }
@@ -5206,14 +5235,16 @@ dv.addEventListener('click',async e=>{
     }
     const base=slugOf(id);if(!base){msg('Use letters or numbers in the SKU.');return;}
     let slug=base,n=2;while(SKUS.some(x=>x.slug===slug)||customDocs[slug])slug=base+'-'+n++;
-    const custom={id,fam:$('nFam').value,name:$('nName').value.trim(),mk:$('nMk').value,specs:$('nSpec').value.trim(),wr:$('nWr').value.trim(),mon:$('nMon').value.trim(),qty:num($('nQty').value),v};
+    const fam=await famPick('n');if(!fam)return;
+    const custom={id,fam,name:$('nName').value.trim(),mk:$('nMk').value,specs:$('nSpec').value.trim(),wr:$('nWr').value.trim(),mon:$('nMon').value.trim(),qty:num($('nQty').value),v};
     if(!cap.db){msg('Saving is not available in this view.');return;}
     try{await cap.db.doc('items/'+slug).set({custom});}catch(err){msg('Could not create the item: '+((err&&err.message)||'try again'));return;}
     customDocs[slug]=custom;rebuildSkus();reindex();render();go('#item-'+slug);return;
   }
   if(t.id==='mSave'){
     const q=$('mQty').value.trim();
-    await save({custom:{name:$('mName').value.trim(),fam:$('mFam').value,mk:$('mMk').value,specs:$('mSpec').value.trim(),wr:$('mWr').value.trim(),mon:$('mMon').value.trim(),qty:q===''?null:num(q)}});
+    const fam=await famPick('m');if(!fam)return;
+    await save({custom:{name:$('mName').value.trim(),fam,mk:$('mMk').value,specs:$('mSpec').value.trim(),wr:$('mWr').value.trim(),mon:$('mMon').value.trim(),qty:q===''?null:num(q)}});
     return;
   }
   if(t.id==='mDel'){
@@ -5281,6 +5312,7 @@ dv.addEventListener('change',async e=>{
   if(t.id==='rFile'){const f=[...t.files];t.value='';await uploadFiles(f,fileKey());return;}
   if(t.id==='iFile'){const f=[...t.files];t.value='';await uploadFiles(f,'images');}
 });
+dv.addEventListener('change',e=>{const m=e.target.id&&e.target.id.match(/^([nm])Fam$/);if(m){const w=$(m[1]+'FamNewW');if(w){w.hidden=e.target.value!=='__new';if(!w.hidden)$(m[1]+'FamNew').focus();}}});
 dv.addEventListener('input',e=>{
   if(e.target.id==='tTi'||e.target.id==='tHi'){const a=num($('tTi').value),b=num($('tHi').value);$('tTot').textContent=a&&b?a*b:'—';}
 });
@@ -5397,6 +5429,7 @@ async function start(){
   try{deck=await readDoc("meta","deck");}catch(e){status("Couldn't load the packaging data: "+(e.message||e));return;}
   if(!started)return;
   status(deck?"":"The packaging deck data hasn't been loaded into the database yet.");
+  await loadFams();
   setDeck(deck);
   colUnsub=DB.collection("items").onSnapshot(snap=>{
     const m={},o={},k={},c={};
@@ -5410,6 +5443,47 @@ async function start(){
   if(ph()==='#new'&&canEd())editMode=true;
   paintImport();
   if(visible())route();
+}
+/* families: the three from the decks plus any an editor adds (meta/families: {list:[[key,label]]}) */
+const FAM0=FAMOPT.map(x=>x.slice()),FILT0=FILTERS.map(x=>x.slice());
+function setFams(list){
+  FAMOPT.length=0;FAM0.concat(list||[]).forEach(x=>FAMOPT.push(x));
+  FILTERS.length=0;FILT0.concat(list||[]).forEach(x=>FILTERS.push(x));
+  Object.keys(FAMS).forEach(k=>delete FAMS[k]);FAMOPT.forEach(([k,l])=>{FAMS[k]=l;});
+}
+async function loadFams(){try{const d=await readDoc("meta","families");setFams(d&&d.list);}catch(e){}}
+async function addFamily(label){
+  label=label.trim().replace(/\s+/g," ").slice(0,60);if(!label)return null;
+  const hit=FAMOPT.find(([,l])=>l.toLowerCase()===label.toLowerCase());if(hit)return hit[0];
+  const d=(await readDoc("meta","families"))||{},list=(d.list||[]).slice();
+  const dup=list.find(([,l])=>l.toLowerCase()===label.toLowerCase());if(dup){setFams(list);return dup[0];}
+  let k="f-"+(slugOf(label)||"x"),n=2;const base=k;while(FAMS[k]||list.some(x=>x[0]===k))k=base+"-"+n++;
+  list.push([k,label]);await writeDoc("meta","families",{list});setFams(list);renderFilters();return k;
+}
+async function famPick(p){
+  const v=$(p+'Fam').value;if(v!=='__new')return v;
+  const name=($(p+'FamNew').value||'').trim();if(!name){msg('Enter a name for the new family.');$(p+'FamNew').focus();return null;}
+  try{return await addFamily(name);}catch(err){msg('Could not add the family: '+((err&&err.message)||'try again'));return null;}
+}
+/* Redwood "Send to Packaging strategies": a new item with the overpack size and the packing picture */
+async function createFromRedwood(o){
+  if(!started)await start();
+  if(!canEd())throw new Error("Only Packaging engineers and Admins can add items.");
+  const base=slugOf(o.id);if(!base)throw new Error("Use letters or numbers in the item number.");
+  let slug=base,n=2;const taken=async k=>SKUS.some(x=>x.slug===k)||!!customDocs[k]||!!(await readDoc("items",k));
+  while(await taken(slug))slug=base+"-"+n++;
+  const custom={id:o.id,fam:o.fam||"rdw",name:o.name||"",mk:"",specs:o.specs||"",wr:"",mon:"",qty:o.qty!=null?o.qty:null,
+    v:[{label:o.label||"",parts:o.parts||[],od:o.od||"",ship:o.ship||""}]};
+  if(o.noteLines&&o.noteLines.length)custom.notes=o.noteLines;
+  const doc={custom};
+  if(o.notes)doc.redwood=o.notes;
+  const imgs=[];
+  for(const f of (o.files||[])){try{const r=await ASSETS.upload(f);imgs.push({id:r.id,name:f.name});}catch(e){}}
+  if(imgs[0])doc.hero=imgs[0];
+  if(imgs.length>1)doc.images=imgs.slice(1);
+  await writeDoc("items",slug,doc);
+  customDocs[slug]=custom;rebuildSkus();reindex();render();
+  return slug;
 }
 /* one-time import of the handoff's data.zip: spec sheets with previews (parts) and saved item edits */
 function loadJSZip(){
@@ -5469,7 +5543,7 @@ function reset(){
   started=false;if(colUnsub){colUnsub();colUnsub=null;}
   closeDetail();docSubs.clear();colSubs.clear();signed.clear();
   Object.assign(cap,{db:null,assets:null,canEdit:false,ready:false});editMode=false;
-  heroMap={};ovMap={};pkMap={};customDocs={};setDeck(null);status("");$("newItem").hidden=true;$("pkImp").hidden=true;
+  heroMap={};ovMap={};pkMap={};customDocs={};setFams(null);setDeck(null);status("");$("newItem").hidden=true;$("pkImp").hidden=true;
 }
 function show(){
   if(!wasVisible){trail.length=0;trail.push(ph()||'#all');}
@@ -5479,7 +5553,7 @@ function show(){
 }
 function hide(){if(wasVisible){wasVisible=false;closeDetail();}}
 setDeck(null);
-return{show,hide,reset};
+return{show,hide,reset,createFromRedwood,fams:()=>FAMOPT.map(x=>x.slice()),canEdit:()=>canBoxTools()};
 })();
 
 /* ---------- PAGES ---------- */
