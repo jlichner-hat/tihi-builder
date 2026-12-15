@@ -155,6 +155,23 @@ td.best{font-weight:600;box-shadow:inset 0 -3px 0 var(--accent)}
 th.opt{text-align:right}
 .card.win{border-color:var(--accent);box-shadow:inset 0 4px 0 var(--accent)}
 @media (max-width:520px){.cmpbar{grid-template-columns:minmax(0,1fr) auto}.cmpbar .bar{grid-column:1/-1;grid-row:2}}
+/* Packaging strategies tab: colors its shadow root reads (gold accent to match the site) */
+#pkgHost{--mute:var(--muted);--acc:#8a6400;--acc-bg:#fdf1c7;--onacc:#fff;--warn:#7a4e00;--warn-bg:#fff3d1;
+  --kbox:#9a5b1e;--ktray:#2f6aa8;--kpad:#4b8a2c;--kins:#8a4fb0;--koth:#7b8791;
+  --good:#1b6b34;--goodbg:#dff3e3;--bad:#9b1c1c;--badbg:#fbe0e0;
+  --is-t:#dcae72;--is-l:#c0914f;--is-r:#9d6d35;--is-p:#b9b2a6;--is-pt:#d6d0c5;
+  --imgbg:radial-gradient(circle at 50% 40%,#ffffff 0%,#eef1f5 100%);
+  --sans:var(--f-body);--mono:var(--f-mono)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) #pkgHost{
+  --acc:#f2b705;--acc-bg:#3a3015;--onacc:#14181d;--warn:#f2c46b;--warn-bg:#3a2e12;
+  --kbox:#d99a5b;--ktray:#7fb0e6;--kpad:#8fcb6e;--kins:#c79be6;--koth:#98a6b0;
+  --good:#8fd6a3;--goodbg:#173a24;--bad:#f2a0a0;--badbg:#4a1c1c;
+  --is-t:#c99556;--is-l:#a87a40;--is-r:#86602e;--is-p:#5c5f63;--is-pt:#4a4d51}}
+:root[data-theme="dark"] #pkgHost{
+  --acc:#f2b705;--acc-bg:#3a3015;--onacc:#14181d;--warn:#f2c46b;--warn-bg:#3a2e12;
+  --kbox:#d99a5b;--ktray:#7fb0e6;--kpad:#8fcb6e;--kins:#c79be6;--koth:#98a6b0;
+  --good:#8fd6a3;--goodbg:#173a24;--bad:#f2a0a0;--badbg:#4a1c1c;
+  --is-t:#c99556;--is-l:#a87a40;--is-r:#86602e;--is-p:#5c5f63;--is-pt:#4a4d51}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
@@ -229,6 +246,7 @@ th.opt{text-align:right}
   <button type="button" data-page="compare" aria-pressed="false" hidden>Compare box sizes</button>
   <button type="button" data-page="ship" aria-pressed="false" hidden>Shipping Comparison</button>
   <button type="button" data-page="labels" aria-pressed="false" hidden>Multi box label</button>
+  <button type="button" data-page="pkg" aria-pressed="false" hidden>Packaging strategies</button>
   <button type="button" data-page="ef008" aria-pressed="false" hidden>Vendor packaging plans</button>
 </nav>
 <div id="builderPage" class="col" style="gap:20px">
@@ -694,6 +712,7 @@ th.opt{text-align:right}
 <p id="efMsg" class="msg" role="status" hidden></p>
 <div id="efBody" class="col"></div>
 </div>
+<div id="pkgPage" hidden><div id="pkgHost"></div></div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
@@ -4495,15 +4514,928 @@ async function buildEfPdf(){
 }
 wirePdf({dl:"efPdfBtn",pr:"efPdfPrint",msg:"efPdfMsg",build:buildEfPdf,file:()=>`EF-008-${slug(EF.w?EF.w.meta.title:"plan")}-${today()}.pdf`});
 
+/* ---------- PACKAGING STRATEGIES ----------
+   Searchable packaging reference that replaces the H5 / Redwood packaging PowerPoints.
+   Runs in its own shadow root so its styles and ids can't collide with the other pages.
+   Saved info lives in Supabase table pkg_docs (company-wide, Packaging engineers and Admins edit)
+   and files in the private 'pkgstrat' bucket. The deck data (SKUs) is the meta/deck row, kept out
+   of this file because the repo is public. Routes: #pkg, #pkg/item-<slug>, #pkg/part-<digits>, #pkg/new. */
+const PKG=(function(){
+const HOST=document.getElementById("pkgHost"),PAGE=document.getElementById("pkgPage");
+const R=HOST.attachShadow({mode:"open"});
+R.innerHTML=`<style>
+/* Layout idea: sticky search bar on top, dense scannable cards below, part-number chips act as links. */
+
+
+
+*{box-sizing:border-box}
+:host{display:block;color:var(--ink);font:400 15px/1.45 var(--sans)}
+h1,h2,h3{text-wrap:balance;margin:0}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+code.pth{font-size:.8em;background:var(--imgbg,#eee);padding:1px 6px;border-radius:4px;word-break:break-all}.btn.sm{padding:2px 8px;font-size:.8em}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.mtog{display:inline-flex;border:1px solid var(--line,#bbb);border-radius:999px;overflow:hidden}.mtog button{border:0;background:transparent;color:inherit;font:inherit;padding:5px 16px;cursor:pointer}.mtog button[aria-pressed=true]{background:var(--acc);color:var(--onacc,#fff)}
+.spl{list-style:none}.spv{display:block;margin:6px 0}.spv img{width:100%;max-width:640px;border:1px solid var(--line);border-radius:6px;background:var(--imgbg,#fff);display:block}
+
+
+.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.wrap{max-width:980px;margin:0 auto;padding:0 16px}
+.title{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 0 8px}
+.title h1{font-size:20px;font-weight:600}
+.title p{margin:0;color:var(--mute);font-size:13px}
+.sbox{position:relative}
+.sbox input{width:100%;height:48px;padding:0 44px 0 14px;font:500 17px var(--sans);color:var(--ink);background:var(--panel);border:2px solid var(--line);border-radius:10px}
+.sbox input:focus{border-color:var(--acc);outline:none}
+.sbox button{position:absolute;right:6px;top:6px;width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:var(--mute);font-size:20px;cursor:pointer}
+.sbox button:hover{background:var(--acc-bg);color:var(--acc)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;padding:10px 0 12px;align-items:center}
+.f{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:5px 12px;font-size:13.5px;cursor:pointer}
+.f[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
+.f.rev[aria-pressed="true"]{background:var(--warn-bg);border-color:var(--warn);color:var(--warn)}
+.count{margin-left:auto;color:var(--mute);font-size:13px}
+
+
+main.wrap{padding-top:16px;padding-bottom:40px;display:flex;flex-direction:column;gap:14px}
+.parts{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:8px;padding:12px 16px}
+.parts h2{font-size:14px;font-weight:600;margin-bottom:8px}
+.pi{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line)}
+.pi:first-of-type{border-top:0}
+.pi .pn{font-size:16px;font-weight:600}
+.pi .how{font-size:13px;color:var(--mute)}
+.pi .dnu{font-size:12.5px;background:var(--warn-bg);color:var(--warn);border-radius:4px;padding:1px 6px;font-weight:600}
+.used{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--mute)}
+.used button{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:2px 8px;font:500 13px var(--mono);cursor:pointer}
+.used button:hover,.chip:hover{border-color:var(--acc);background:var(--acc-bg)}
+.more{font-size:13px;color:var(--mute);margin:6px 0 0}
+.empty{background:var(--panel);border:1px dashed var(--line);border-radius:8px;padding:28px 16px;text-align:center;color:var(--mute)}
+
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.card.flagged{border-left:4px solid var(--warn)}
+.card header{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;justify-content:space-between}
+.card h3{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;font-size:16px}
+.card .id{font-weight:600;font-size:17px}
+.card .suf{color:var(--mute);font-weight:500}
+.card .nm{font-weight:500}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.tag{font-size:12px;color:var(--mute);border:1px solid var(--line);border-radius:4px;padding:0 6px}
+.tag.mk{color:var(--acc);border-color:var(--acc)}
+.spec,.rng{margin:0;font-size:13.5px;color:var(--mute)}
+.rng{color:var(--ink)}
+.var{border-top:1px dashed var(--line);padding-top:8px;margin-top:4px}
+.vl{font:600 12.5px var(--mono);color:var(--acc);margin-bottom:6px}
+.vb{display:flex;flex-wrap:wrap;gap:10px 24px;justify-content:space-between;align-items:flex-start}
+.chips{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 320px;min-width:0}
+.chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:4px 9px;cursor:pointer;font-size:13px}
+.chip .mono{font-size:13.5px;font-weight:600}
+.chip .n{color:var(--mute)}
+.k{display:inline-flex;align-items:center;gap:5px;color:var(--mute);font-size:12px}
+.k::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--koth)}
+.k-Box::before{background:var(--kbox)}.k-Tray::before{background:var(--ktray)}.k-Pad::before{background:var(--kpad)}.k-Insert::before{background:var(--kins)}
+.none{color:var(--mute);font-size:13px}
+.dim{display:flex;gap:22px;margin:0;flex:0 0 auto}
+.dim div{display:flex;flex-direction:column}
+.dim dt{font-size:12px;color:var(--mute)}
+.dim dd{margin:0;font:600 14px var(--mono);font-variant-numeric:tabular-nums}
+.note{margin:2px 0 0;font-size:13px;color:var(--mute)}
+.check{margin:4px 0 0;font-size:13px;background:var(--warn-bg);color:var(--warn);border-radius:6px;padding:6px 10px}
+.check b{margin-right:6px}
+@media (max-width:520px){.dim{gap:16px}.card{padding:12px}}
+
+
+
+
+
+.card{cursor:pointer}
+.card:hover{border-color:var(--acc)}
+.idl{color:inherit;text-decoration:none}
+.idl:hover{color:var(--acc);text-decoration:underline}
+.open{font-size:13px;color:var(--acc);text-decoration:none;font-weight:500}
+.open:hover{text-decoration:underline}
+.dwrap{max-width:980px;margin:0 auto;padding:16px 16px 48px;display:flex;flex-direction:column;gap:14px}
+.back{color:var(--acc);text-decoration:none;font-size:14px;font-weight:500;align-self:flex-start;padding:4px 0}
+.back:hover{text-decoration:underline}
+.dh{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;justify-content:space-between}
+.dh h2{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline;font-size:22px}
+.dh h2 .mono{font-weight:600}
+.dh h2 .nm{font-weight:500}
+.dmsg{margin:0;min-height:1.4em;font-size:13px;color:var(--mute)}
+.ds{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.ds h3{font-size:15px;font-weight:600;margin-bottom:10px}
+.tiles{display:flex;flex-wrap:wrap;gap:12px}
+.tile{flex:1 1 220px;border:1px solid var(--line);border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;background:var(--bg)}
+.tile span{font-size:12px;color:var(--mute)}
+.tile b{font:600 18px var(--mono)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:6px 12px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;font-weight:500;color:var(--mute)}
+.mv+.mv{margin-top:12px}
+.lnk{background:none;border:0;padding:0;color:var(--acc);cursor:pointer;font-size:14px;font-weight:600}
+.lnk:hover{text-decoration:underline}
+.pills{display:flex;flex-wrap:wrap;gap:8px}
+.pill{display:inline-flex;align-items:center;gap:6px;background:var(--acc-bg);color:var(--acc);border-radius:999px;padding:3px 12px;font-weight:600;font-size:13.5px}
+.x{border:0;background:transparent;color:inherit;cursor:pointer;font-size:17px;line-height:1;padding:0 2px}
+.flist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.flist li{display:flex;gap:10px;align-items:center}
+.flist a{color:var(--acc);font-weight:500}
+.form{display:grid;gap:6px;margin-top:12px;max-width:540px}
+.form label,.tg label{font-size:13px;color:var(--mute)}
+select,.form input,.tg input,.tg select,.tg textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 10px;width:100%}
+.btn{background:var(--acc);color:var(--onacc);border:0;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer;justify-self:start}
+.imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,480px),1fr));gap:16px}
+.imgs figure{margin:0;position:relative}
+.imgs img{width:100%;aspect-ratio:4/3;object-fit:contain;border-radius:6px;border:1px solid var(--line);display:block;background:var(--imgbg);padding:6px}
+.imgs .x{position:absolute;top:6px;right:6px;background:rgba(0,0,0,.6);color:#fff;width:26px;height:26px;border-radius:50%}
+.tg{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 14px;margin-bottom:12px}
+.tg > div{display:flex;flex-direction:column;gap:4px}
+.tg .wide{grid-column:1/-1}
+.res{display:inline-block;border-radius:999px;padding:2px 12px;font-weight:600;font-size:13px;background:var(--bg);border:1px solid var(--line);color:var(--mute)}
+.res-pass{background:var(--goodbg);color:var(--good);border-color:transparent}
+.res-fail{background:var(--badbg);color:var(--bad);border-color:transparent}
+.hint{margin:0 0 4px;font-size:13px;color:var(--mute)}
+.dl2{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 14px;margin:0}
+.dl2 div{display:flex;flex-direction:column}
+.dl2 dt{font-size:12px;color:var(--mute)}
+.dl2 dd{margin:0;font:600 15px var(--mono)}
+
+
+.ds h4{font-size:13px;font-weight:600;color:var(--mute);margin:14px 0 6px}
+.ds h4:first-of-type{margin-top:0}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+.btn.alt{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+.dz{border:1.5px dashed var(--line);border-radius:8px;padding:12px 14px;margin-top:12px;color:var(--mute);font-size:13.5px}
+.dz .form{margin-top:8px}
+.ulist{display:flex;flex-wrap:wrap;gap:8px}
+.ulist a{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:3px 10px;font:600 13.5px var(--mono);color:var(--acc);text-decoration:none}
+.ulist a:hover{border-color:var(--acc);background:var(--acc-bg)}
+a.lnk{text-decoration:none}
+a.lnk:hover{text-decoration:underline}
+.pi a.pn{color:var(--acc);text-decoration:none}
+.pi a.pn:hover{text-decoration:underline}
+
+
+
+
+
+.tihi{margin:0 0 14px}
+.tihi-g{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center}
+.iso{flex:1 1 300px;max-width:440px;height:auto}
+.tihi-t{flex:1 1 220px;max-width:300px}
+.topv{width:100%;height:auto;display:block}
+.tihi-t .cap{font-size:12px;color:var(--mute);text-align:center;margin-top:2px}
+.tihi figcaption{margin-top:6px;font-size:14px}
+.iso polygon{stroke:var(--panel);stroke-width:.3;stroke-linejoin:round}
+.iso .is-pt{fill:var(--is-pt)}.iso .is-pl{fill:var(--is-p)}.iso .is-pr{fill:var(--is-p);filter:brightness(.85)}
+.iso .is-t0,.iso .is-t{fill:var(--is-t)}.iso .is-l{fill:var(--is-l)}.iso .is-r{fill:var(--is-r)}
+.iso .is-t{stroke-width:.35}
+.iso text,.topv text{font:500 3.4px var(--sans);fill:var(--mute)}
+.iso text.em{fill:var(--ink);font-weight:600}
+.iso .ax{stroke:var(--mute);stroke-width:.4}
+.iso .gd{stroke:var(--mute);stroke-width:.25;stroke-dasharray:1 1.2;fill:none}
+.iso .gd.lim{stroke:var(--warn)}
+.tp-pal{fill:var(--bg);stroke:var(--mute);stroke-width:.4}
+.tp-box rect{fill:var(--is-t);stroke:var(--panel);stroke-width:.35}
+@keyframes drop{from{opacity:0;transform:translateY(-8px)}}
+.lyr{animation:drop .5s ease-out both;animation-delay:calc(var(--i)*70ms)}
+
+
+
+.szt select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.pkg{border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px}
+.newb{border-color:var(--acc);color:var(--acc);font-weight:600}
+.szt input{width:100%;min-width:64px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.szb{white-space:nowrap}
+.btn.danger{background:transparent;color:var(--bad);border:1px solid var(--bad)}
+.szb .btn{padding:6px 12px;margin-right:6px}
+.th{width:64px;height:64px;object-fit:contain;border:1px solid var(--line);border-radius:6px;background:var(--imgbg);flex:none;align-self:center}
+.card h3{flex:1 1 200px}
+.herof{position:relative;margin:0}
+.hero{max-width:100%;max-height:380px;object-fit:contain;display:block;margin:0 auto;border-radius:6px;background:var(--imgbg);border:1px solid var(--line);padding:10px}
+.herof .x{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.6);color:#fff;width:26px;height:26px;border-radius:50%}
+.dz.armed{border-color:var(--acc);background:var(--acc-bg);color:var(--ink)}
+.dz:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+.empty[hidden],[hidden]{display:none!important}
+.top{background:var(--bg)}
+a[data-blob-href]:not([href]){cursor:progress}
+</style><div id="listView">
+<header class="top">
+  <div class="wrap">
+    <div class="title"><h1>Packaging strategies</h1><p>H5 and Redwood · box, tray, pad, insert, size, weight</p><button type="button" id="newItem" class="f newb" hidden>+ New item</button></div>
+    <div class="sbox">
+      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search a SKU or part number, e.g. E5-P02D or 718471" aria-label="Search SKU or part number">
+      <button id="clear" type="button" aria-label="Clear search" hidden>×</button>
+    </div>
+    <div class="filters" id="filters" role="group" aria-label="Filters"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <p id="pkStatus" class="empty" hidden></p>
+  <section id="parts" class="parts" hidden aria-label="Part lookup"></section>
+  <div id="out" style="display:flex;flex-direction:column;gap:12px"></div>
+  <p class="more" id="foot">Built from the H5 Packaging solutions and Redwood Packaging decks as read on Dec 10, 2026. Sizes are outside dimensions in inches as listed on the slides, weights in lb. Redwood slides do not state units, so inches is assumed. Internal use only.</p>
+</main>
+</div>
+<div id="detailView" hidden></div>`;
+const visible=()=>!PAGE.hidden;
+const ph=()=>{const m=location.hash.match(/^#pkg(?:\/(.*))?$/);return m&&m[1]?'#'+m[1]:'';};
+const go=h=>{const t=(!h||h==='#all')?'#pkg':'#pkg/'+h.slice(1);if(location.hash!==t)location.hash=t;else route();};
+
+let BASE=[],SKUS=[];
+/* How each packaging part is ordered, from the Trays / Boxes / Inserts tables */
+let HOW={'718470':'Hat, Lumi','718477':'Finished goods','718410':'Finished goods','718420':'Finished goods','718464':'Hat, Lumi','718474':'Hat, Lumi','718472':'Hat, Lumi','718638':'Finished goods (dual bar)','718471':'Domestic','718478':'Finished goods','718411':'Finished goods','718421':'Finished goods','718476':'Domestic','718475':'Domestic','718473':'Domestic','718640':'Domestic','716302':'Domestic, Uline, existing stock','718428':'Finished goods','718523':'Domestic, box for dual extension arms','718685':'Do not use','718734':'Domestic','718735':'Domestic','718736':'Domestic','718737':'Domestic','718738':'Domestic','718868':'Domestic','718869':'Domestic','718870':'Domestic','718486':'Finished goods (bulk)','718319':'Finished goods (bulk)','718314':'Finished goods (bulk)','718215':'Finished goods (bulk)','718292':'Finished goods (bulk)','718279':'Finished goods (bulk)','718213':'Finished goods (bulk)','718534':'Finished goods (bulk)'};
+let EXTRA_PARTS=[];
+const FAMS={h5cfg:'H5 configuration',h5comp:'H5 component',rdw:'Redwood'};
+const slugOf=id=>id.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+function slugBase(){const seen=new Set();BASE.forEach(s=>{let b=slugOf(s.id),k=b,n=2;while(seen.has(k))k=b+'-'+n++;seen.add(k);s.slug=k;});}
+
+/* ---------- search logic ---------- */
+const norm=s=>String(s).toLowerCase().replace(/[^a-z0-9]/g,'');
+const pkey=pn=>{const s=norm(pn);const m=s.match(/^p{1,2}(\d+)$/);return m?m[1]:s;};
+const partMap=new Map();
+function addPart(pn,kind,note,skuId){
+  const k=pkey(pn);let p=partMap.get(k);
+  if(!p){p={k,pn,kinds:new Set(),notes:new Set(),used:[],how:HOW[k]||''};partMap.set(k,p);}
+  p.kinds.add(kind);if(note)p.notes.add(note);
+  if(skuId&&!p.used.includes(skuId))p.used.push(skuId);
+}
+function reindex(){
+  partMap.clear();
+  SKUS.forEach(s=>{
+    const bits=[s.id,s.id+'-blk',s.id+'-xxx',s.name||'',s.specs||'',s.rng||'',s.mk||'',FAMS[s.fam]];
+    variantsOf(s).forEach(v=>{if(v.label)bits.push(v.label);v.parts.forEach(([pn,k,n])=>{bits.push(pn,k,n||'');addPart(pn,k,n,s.id);});});
+    (s.notes||[]).forEach(n=>bits.push(n));
+    s.hay=bits.join(' ').toLowerCase();s.hayN=norm(s.hay);
+  });
+  EXTRA_PARTS.forEach(([pn,k])=>addPart(pn,k,'',null));
+  partMap.forEach(p=>{p.hay=(p.pn+' '+[...p.kinds].join(' ')+' '+[...p.notes].join(' ')+' '+p.how).toLowerCase();p.hayN=norm(p.hay);});
+}
+const tokens=q=>q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+const hit=(o,ts)=>ts.every(t=>o.hay.includes(t)||(norm(t).length>1&&o.hayN.includes(norm(t))));
+function search(q,fam,rev){
+  const ts=tokens(q);
+  const skus=SKUS.filter(s=>(fam==='all'||s.fam===fam)&&(!rev||(s.review&&s.review.length))&&hit(s,ts));
+  const wantParts=ts.length>0&&ts.some(t=>/\d/.test(t))&&norm(q).length>=3;
+  const parts=wantParts?[...partMap.values()].filter(p=>hit(p,ts)):[];
+  return{skus,parts};
+}
+/* ---------- UI ---------- */
+const $=id=>R.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const lb=s=>/lb/.test(s)?s:s+' lb';
+const state={q:'',fam:'all',rev:false};
+let heroMap={},ovMap={},pkMap={},customDocs={};
+const FILTERS=[['all','All'],['h5cfg','H5 configurations'],['h5comp','H5 components'],['rdw','Redwood']];
+let reviewCount=0;
+
+function renderFilters(){
+  $('filters').innerHTML=FILTERS.map(([k,l])=>`<button type="button" class="f" data-fam="${k}" aria-pressed="${state.fam===k}">${l}</button>`).join('')
+    +`<button type="button" class="f rev" data-rev="1" aria-pressed="${state.rev}">Needs review (${reviewCount})</button><span class="count" id="count" aria-live="polite"></span>`;
+}
+function variant(v,s){
+  const chips=v.parts.map(([pn,k,n])=>`<button type="button" class="chip" data-q="${esc(pkey(pn))}" title="Find every SKU that uses ${esc(pn)}"><span class="k k-${k}">${k}</span><span class="mono">${esc(pn)}</span>${n?`<span class="n">${esc(n)}</span>`:''}</button>`).join('');
+  const unit=s.fam==='rdw'?' (in, assumed)':' (in)';
+  const dims=(v.od||v.ship)?`<dl class="dim">${v.od?`<div><dt>Outside size${unit}</dt><dd>${esc(v.od.replace(/ x /g,' × '))}</dd></div>`:''}${v.ship?`<div><dt>Weight</dt><dd>${esc(lb(v.ship))}</dd></div>`:''}</dl>`:'';
+  return`<div class="var">${v.label?`<div class="vl">${esc(v.label)}</div>`:''}<div class="vb"><div class="chips">${chips||'<span class="none">No packaging listed on the slides</span>'}</div>${dims}</div></div>`;
+}
+function variantsOf(s){
+  const live=inDetail&&cur.col==='items'&&cur.slug===s.slug;
+  const ov=(live&&cur.data.sz)||ovMap[s.slug]||{},pk=(live&&cur.data.pk)||pkMap[s.slug]||{};
+  return s.v.map((v,i)=>{
+    let r=v;const o=ov[i],q=pk[i];
+    if(o&&typeof o==='object')r={...r,od:o.od!=null?o.od:v.od,ship:o.ship!=null?o.ship:v.ship,edited:true};
+    if(Array.isArray(q))r={...r,parts:q,pedited:true};
+    return r;
+  });
+}
+function card(s){
+  const fl=s.review||[];
+  const suf=s.fam==='h5cfg'&&/^E5-/.test(s.id)?'<span class="suf">-XXX</span>':'';
+  return`<article class="card${fl.length?' flagged':''}" data-open="${esc(s.slug)}"><header>${heroMap[s.slug]?`<img class="th" data-blob-src="${esc(heroMap[s.slug])}" alt="" loading="lazy">`:''}<h3><a class="idl" href="#pkg/item-${esc(s.slug)}"><span class="mono id">${esc(s.id)}${suf}</span></a>${s.name?`<span class="nm">${esc(s.name)}</span>`:''}</h3><div class="tags"><span class="tag">${FAMS[s.fam]}</span>${s.mk?`<span class="tag mk">${esc(s.mk)}</span>`:''}${s.qty!=null?`<span class="tag">Est qty ${s.qty}</span>`:''}<a class="open" href="#pkg/item-${esc(s.slug)}">Open page →</a></div></header>`
+    +(s.specs?`<p class="spec">${esc(s.specs)}</p>`:'')+(s.rng?`<p class="rng">${esc(s.rng)}</p>`:'')
+    +variantsOf(s).map(v=>variant(v,s)).join('')
+    +(s.notes||[]).map(n=>`<p class="note">${esc(n)}</p>`).join('')
+    +fl.map(n=>`<p class="check"><b>Check</b>${esc(n)}</p>`).join('')+`</article>`;
+}
+function partRow(p){
+  const kinds=[...p.kinds].join(' / ');const notes=[...p.notes].join('; ');
+  const dnu=/do not use/i.test(p.how)?'<span class="dnu">Do not use</span>':'';
+  const used=p.used.length?p.used.map(id=>`<button type="button" data-q="${esc(id)}">${esc(id)}</button>`).join(''):'<span>Not used in any SKU listed on the slides</span>';
+  return`<div class="pi"><a class="mono pn" href="#pkg/part-${esc(p.k)}" title="Open the page for ${esc(p.pn)}">${esc(p.pn)}</a><span class="how">${esc(kinds)}${p.how&&!dnu?' · '+esc(p.how):''}${notes?' · '+esc(notes):''}</span>${dnu}<div class="used"><span>Used in</span>${used}</div></div>`;
+}
+function render(){
+  const{skus,parts}=search(state.q,state.fam,state.rev);
+  const pe=$('parts');
+  if(parts.length){
+    const show=parts.slice(0,6);
+    pe.hidden=false;
+    pe.innerHTML=`<h2>Part lookup</h2>${show.map(partRow).join('')}${parts.length>show.length?`<p class="more">${parts.length-show.length} more part numbers match. Type more digits to narrow it down.</p>`:''}`;
+  }else{pe.hidden=true;pe.innerHTML='';}
+  $('out').innerHTML=skus.length?skus.map(card).join(''):`<div class="empty">No SKU matches that. Try fewer words, or just the digits of a part number, like 718471.</div>`;
+  $('count').textContent=`${skus.length} of ${SKUS.length} SKUs`;
+  $('clear').hidden=!state.q;
+}
+function setQ(v){state.q=v;$('q').value=v;state.fam='all';state.rev=false;renderFilters();render();if(inDetail){listScroll=0;go('#all');}else window.scrollTo({top:0});}
+renderFilters();
+$('q').addEventListener('input',e=>{state.q=e.target.value;render();});
+$('clear').addEventListener('click',()=>{setQ('');$('q').focus();});
+R.addEventListener('click',e=>{
+  const c=e.target.closest('[data-q]');if(c){setQ(c.getAttribute('data-q'));return;}
+  const f=e.target.closest('[data-fam]');if(f){state.fam=f.getAttribute('data-fam');renderFilters();render();return;}
+  if(e.target.closest('[data-rev]')){state.rev=!state.rev;renderFilters();render();return;}
+  const a=e.target.closest('article[data-open]');
+  if(a&&!e.target.closest('button,a'))go('#item-'+a.getAttribute('data-open'));
+});
+document.addEventListener('keydown',e=>{if(e.key==='/'&&visible()&&!inDetail&&!/^(INPUT|TEXTAREA|SELECT)$/.test(((R.activeElement||document.activeElement)||{}).tagName||'')){e.preventDefault();$('q').focus();}});
+/* ---------- item and material pages ---------- */
+const ISTA=['ISTA 1A','ISTA 1B','ISTA 1C','ISTA 1E','ISTA 1G','ISTA 1H','ISTA 2A','ISTA 2B','ISTA 2C','ISTA 3A','ISTA 3B','ISTA 3E','ISTA 3F','ISTA 3H','ISTA 6-Amazon.com-SIOC','ISTA 6-FedEx-A','ISTA 6-FedEx-B','ISTA 6-SamsClub','Other or customer-specific'];
+const RES={'':'Not tested',pending:'In progress',pass:'Pass',fail:'Fail'};
+const PAL={L:48,W:40,maxH:52};
+const cap={db:null,assets:null,canEdit:false,ready:false};
+const cur={col:null,slug:null,data:{},unsub:null,loaded:false,timer:null};
+const dv=$('detailView');
+let inDetail=false,listScroll=0,wq=Promise.resolve();
+const trail=[ph()||'#all'];
+let editMode=false;
+const canEd=()=>!!(cap.db&&cap.canEdit);
+const editable=()=>canEd()&&editMode;
+const num=v=>{const n=parseInt(v,10);return Number.isFinite(n)&&n>0?n:null;};
+const busy=el=>!!R.activeElement&&el.contains(R.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(R.activeElement.tagName);
+const r1=x=>+x.toFixed(2);
+
+/* pallet math: boxes stay upright, guillotine layer packing, no overhang */
+function parseIn(s){const m=String(s).trim().match(/^(\d+(?:\.\d+)?)(?:\s+(\d+)\/(\d+))?$/);return m?parseFloat(m[1])+(m[2]?m[2]/m[3]:0):null;}
+function parseOD(od){const p=String(od).split(' x ').map(parseIn);return p.length===3&&p.every(x=>x>0)?{l:p[0],w:p[1],h:p[2]}:null;}
+function layerPlan(A,B,l,w){
+  const E=1e-9,memo=new Map(),mn=Math.min(l,w);
+  const grid=(a,b)=>{const n1=Math.floor((a+E)/l)*Math.floor((b+E)/w),n2=Math.floor((a+E)/w)*Math.floor((b+E)/l);return n1>=n2?{n:n1,rot:0}:{n:n2,rot:1};};
+  const f=(a,b)=>{
+    if(a<mn-E||b<mn-E)return{n:0};
+    const k=a.toFixed(3)+'|'+b.toFixed(3);if(memo.has(k))return memo.get(k);
+    const g=grid(a,b);let best={n:g.n,g:g.rot};
+    for(const d of[l,w]){
+      for(let x=d;x<=a/2+E;x+=d){const n=f(x,b).n+f(a-x,b).n;if(n>best.n)best={n,cut:'x',p:x};}
+      for(let y=d;y<=b/2+E;y+=d){const n=f(a,y).n+f(a,b-y).n;if(n>best.n)best={n,cut:'y',p:y};}
+    }
+    memo.set(k,best);return best;
+  };
+  const rects=[];
+  const emit=(a,b,ox,oy)=>{
+    const c=f(a,b);if(!c.n)return;
+    if(c.cut==='x'){emit(c.p,b,ox,oy);emit(a-c.p,b,ox+c.p,oy);}
+    else if(c.cut==='y'){emit(a,c.p,ox,oy);emit(a,b-c.p,ox,oy+c.p);}
+    else{const bw=c.g?w:l,bh=c.g?l:w,nx=Math.floor((a+E)/bw),ny=Math.floor((b+E)/bh);for(let i=0;i<nx;i++)for(let j=0;j<ny;j++)rects.push({x:ox+i*bw,y:oy+j*bh,w:bw,h:bh});}
+  };
+  emit(A,B,0,0);
+  return{n:f(A,B).n,rects};
+}
+function calcRows(s){
+  return variantsOf(s).map(v=>{
+    const label=v.label||'Standard',d=v.od&&parseOD(v.od);
+    if(!d)return{label,ok:false};
+    const pl=layerPlan(PAL.L,PAL.W,d.l,d.w),ti=pl.n,hi=Math.floor((PAL.maxH+1e-9)/d.h),units=ti*hi;
+    const nums=v.ship?(String(v.ship).match(/\d+(?:\.\d+)?/g)||[]).map(Number):[];
+    const wt=nums.length?Math.max(...nums):null;
+    return{label,ok:ti>0&&hi>0,ti,hi,units,height:hi*d.h,wt:wt?wt*units:null,rects:pl.rects};
+  });
+}
+function isoSVG(r){
+  const A=PAL.L,B=PAL.W,c=Math.cos(Math.PI/6),t=3;
+  const EX=Math.max(...r.rects.map(q=>q.x+q.w)),EY=Math.max(...r.rects.map(q=>q.y+q.h));
+  const Z=Math.max(r.height,PAL.maxH),h=r.height/r.hi;
+  const mL=12,mR=44,mT=10,mB=14;
+  const W=(A+B)*c+mL+mR,H=Z+(A+B)/2+t+mT+mB,tx=B*c+mL,ty=Z+mT;
+  const pt=(x,y,z)=>[tx+(x-y)*c,ty+(x+y)/2-z];
+  const P=(x,y,z)=>{const q=pt(x,y,z);return q[0].toFixed(2)+','+q[1].toFixed(2);};
+  const poly=(cls,pts)=>`<polygon class="${cls}" points="${pts.map(p=>P(...p)).join(' ')}"/>`;
+  let g=poly('is-pt',[[0,0,0],[A,0,0],[A,B,0],[0,B,0]])+poly('is-pl',[[0,B,-t],[A,B,-t],[A,B,0],[0,B,0]])+poly('is-pr',[[A,0,-t],[A,B,-t],[A,B,0],[A,0,0]]);
+  for(let k=0;k<r.hi;k++){
+    const z0=k*h,z1=(k+1)*h;
+    g+=`<g class="lyr" style="--i:${k}">`+poly('is-l',[[0,EY,z0],[EX,EY,z0],[EX,EY,z1],[0,EY,z1]])+poly('is-r',[[EX,0,z0],[EX,EY,z0],[EX,EY,z1],[EX,0,z1]])+poly('is-t0',[[0,0,z1],[EX,0,z1],[EX,EY,z1],[0,EY,z1]]);
+    if(k===r.hi-1)g+=r.rects.map(q=>poly('is-t',[[q.x,q.y,z1],[q.x+q.w,q.y,z1],[q.x+q.w,q.y+q.h,z1],[q.x,q.y+q.h,z1]])).join('');
+    g+='</g>';
+  }
+  const f1=n=>n.toFixed(2);
+  const [lx,ly]=pt(A/2,B,-t),[rx,ry]=pt(A,B/2,-t);
+  const axX=tx+A*c+14,yAt=z=>ty+A/2-z;
+  const close=Math.abs(r.height-PAL.maxH)<4.5,same=Math.abs(r.height-PAL.maxH)<0.01;
+  const [sx,sy]=pt(EX,0,r.height),[mx,my]=pt(EX,0,PAL.maxH);
+  const dims=`<text x="${f1(lx-3)}" y="${f1(ly+6)}" text-anchor="end">${A} in</text><text x="${f1(rx+3)}" y="${f1(ry+6)}">${B} in</text>`
+   +`<line class="ax" x1="${f1(axX)}" y1="${f1(yAt(0))}" x2="${f1(axX)}" y2="${f1(yAt(Z))}"/>`
+   +`<line class="gd" x1="${f1(sx)}" y1="${f1(sy)}" x2="${f1(axX)}" y2="${f1(yAt(r.height))}"/>`
+   +(same?'':`<line class="gd lim" x1="${f1(mx)}" y1="${f1(my)}" x2="${f1(axX)}" y2="${f1(yAt(PAL.maxH))}"/>`)
+   +`<line class="ax" x1="${f1(axX-1.5)}" y1="${f1(yAt(r.height))}" x2="${f1(axX+1.5)}" y2="${f1(yAt(r.height))}"/>`
+   +`<line class="ax" x1="${f1(axX-1.5)}" y1="${f1(yAt(PAL.maxH))}" x2="${f1(axX+1.5)}" y2="${f1(yAt(PAL.maxH))}"/>`
+   +`<text class="em" x="${f1(axX+3)}" y="${f1(yAt(r.height)+(close&&!same?3.2:1.2))}">${r1(r.height)} in${same?' (limit)':''}</text>`
+   +(same?'':`<text x="${f1(axX+3)}" y="${f1(yAt(PAL.maxH)+(close?-1.2:1.2))}">${PAL.maxH} in limit</text>`);
+  return`<svg class="iso" viewBox="0 0 ${f1(W)} ${f1(H)}" role="img" aria-label="3D view: ${r.hi} layers of ${r.ti} boxes, ${r.units} units on a ${A} by ${B} inch pallet, ${r1(r.height)} inches tall">${g}${dims}</svg>`;
+}
+function topSVG(r){
+  const A=PAL.L,B=PAL.W;
+  const boxes=r.rects.map(q=>`<rect x="${q.x}" y="${q.y}" width="${q.w}" height="${q.h}"/>`).join('');
+  return`<svg class="topv" viewBox="-7 -7 ${A+10} ${B+11}" role="img" aria-label="Layer pattern from above: ${r.ti} boxes on a ${A} by ${B} inch pallet"><rect class="tp-pal" x="0" y="0" width="${A}" height="${B}"/><g class="tp-box">${boxes}</g><text x="${A/2}" y="-2" text-anchor="middle">${A} in</text><text transform="translate(-2 ${B/2}) rotate(-90)" text-anchor="middle">${B} in</text></svg>`;
+}
+function calcHTML(s){
+  const rows=calcRows(s);
+  if(!rows.some(r=>r.ok))return'<p class="none">No outside size is listed for this item, so Ti:Hi cannot be calculated.</p>';
+  const figs=rows.filter(r=>r.ok).map(r=>`<figure class="tihi">${rows.length>1?`<div class="vl">${esc(r.label)}</div>`:''}<div class="tihi-g">${isoSVG(r)}<div class="tihi-t">${topSVG(r)}<div class="cap">Layer pattern, top view</div></div></div><figcaption><b class="mono">Ti ${r.ti} × Hi ${r.hi} = ${r.units} units</b> per pallet · ${r1(r.height)} in stack${r.wt?` · ${r1(r.wt)} lb of product`:''}</figcaption></figure>`).join('');
+  return`${figs}<div class="tw"><table><thead><tr><th>Package</th><th>Ti (per layer)</th><th>Hi (layers)</th><th>Units per pallet</th><th>Stack height (in)</th><th>Product weight (lb)</th></tr></thead><tbody>${rows.map(r=>r.ok?`<tr><td>${esc(r.label)}</td><td class="mono">${r.ti}</td><td class="mono">${r.hi}</td><td class="mono">${r.units}</td><td class="mono">${r1(r.height)}</td><td class="mono">${r.wt?r1(r.wt):'<span class="none">Not listed</span>'}</td></tr>`:`<tr><td>${esc(r.label)}</td><td colspan="5"><span class="none">No outside size listed</span></td></tr>`).join('')}</tbody></table></div><p class="note">Calculated from the outside size and weight above for a ${PAL.L} × ${PAL.W} in pallet and a ${PAL.maxH} in maximum stack height. Boxes stay upright, there is no overhang, and the pallet's own height and weight are not included. The drawing is a schematic. Confirm with a physical load test.</p>`;
+}
+function splitRng(s){
+  if(s.custom)return{wr:s.wr||'',mon:s.mon||''};
+  if(!s.rng)return{wr:'',mon:''};
+  const p=s.rng.split(' · ');
+  return{wr:p[0].replace(/^Weight range\s*/,''),mon:p.slice(1).join(' · ').replace(/^max monitor/i,'Max monitor')};
+}
+function msg(t){const m=$('dMsg');if(!m)return;m.textContent=t;clearTimeout(msg.t);if(t)msg.t=setTimeout(()=>{if($('dMsg'))$('dMsg').textContent='';},6000);}
+function save(patch){wq=wq.then(()=>doSave(cur.col,cur.slug,patch));return wq;}
+async function doSave(col,slug,patch){
+  if(!cap.db){msg('Saving is not available in this view.');return;}
+  try{
+    const ref=cap.db.doc(col+'/'+slug);const snap=await ref.get();
+    if(snap.exists)await ref.update(patch);else await ref.set(patch);
+    msg('Saved.');
+  }catch(e){msg('Could not save: '+((e&&e.message)||'try again')+' Only editors can change this info.');}
+}
+const BACK='<div class="topbar"><a class="back" href="#pkg" data-back>← Back</a><span id="modeBar"></span></div>';
+const HDR='<p id="dMsg" class="dmsg" role="status" aria-live="polite"></p><p class="hint" id="dHint"></p>';
+function itemHTML(s){
+  const{wr,mon}=splitRng(s);
+  const na='<span class="none">Not listed on the slides for this item</span>';
+  const unit=s.fam==='rdw'?' (in, assumed)':' (in)';
+  const mats=s.v.map(v=>`<div class="mv">${v.label?`<div class="vl">${esc(v.label)}</div>`:''}${v.parts.length?`<div class="tw"><table><thead><tr><th>Type</th><th>Part number</th><th>Note</th><th>How ordered</th></tr></thead><tbody>${v.parts.map(([pn,k,n])=>`<tr><td><span class="k k-${k}">${k}</span></td><td><a class="lnk mono" href="#pkg/part-${esc(pkey(pn))}" title="Open the page for ${esc(pn)}">${esc(pn)}</a></td><td>${esc(n||'')}</td><td>${esc(HOW[pkey(pn)]||'')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="none">No packaging listed on the slides</p>'}</div>`).join('');
+  const sizes=`<div class="tw"><table><thead><tr><th>Package</th><th>Outside size${unit}</th><th>Weight</th></tr></thead><tbody>${s.v.map(v=>`<tr><td>${esc(v.label||'Standard')}</td><td class="mono">${v.od?esc(v.od.replace(/ x /g,' × ')):'<span class="none">Not listed</span>'}</td><td class="mono">${v.ship?esc(lb(v.ship)):'<span class="none">Not listed</span>'}</td></tr>`).join('')}</tbody></table></div>`;
+  return`<div class="dwrap">${BACK}
+<header class="dh"><h2><span class="mono">${esc(s.id)}</span>${s.name?`<span class="nm">${esc(s.name)}</span>`:''}</h2><div class="tags"><span class="tag">${FAMS[s.fam]}</span>${s.mk?`<span class="tag mk">${esc(s.mk)}</span>`:''}${s.qty!=null?`<span class="tag">Est qty ${s.qty}</span>`:''}</div></header>
+${s.specs?`<p class="spec">${esc(s.specs)}</p>`:''}
+${(s.review||[]).map(n=>`<p class="check"><b>Check</b>${esc(n)}</p>`).join('')}
+${HDR}
+<section class="ds"><h3>Item image</h3><div id="dHero"></div></section>
+<section class="ds"><h3>Monitor sizes and weight ranges</h3><div class="tiles"><div class="tile"><span>Monitor sizes</span><b>${mon?esc(mon):'—'}</b></div><div class="tile"><span>Weight range</span><b>${wr?esc(wr):'—'}</b></div></div>${wr||mon?'':`<p class="note">${na}</p>`}</section>
+<section class="ds"><h3>Testing requirements</h3><div id="dTest"></div></section>
+<section class="ds"><h3>Test report</h3><div id="dReport"></div></section>
+<section class="ds"><h3>Packaged images</h3><div id="dImg"></div></section>
+<section class="ds"><h3>Packaging materials</h3><div id="dMats"></div></section>
+<section class="ds"><h3>Sizes and weights</h3><div id="dSizes"></div></section>
+<section class="ds"><h3>Ti:Hi results</h3><h4>Calculated</h4><div id="dCalc"></div><h4>Tested results</h4><div id="dTihi"></div></section>
+${s.custom?'<section class="ds"><h3>Manage item</h3><div id="dMeta"></div></section>':''}
+</div>`;
+}
+function partHTML(p){
+  const kinds=[...p.kinds].join(' / '),notes=[...p.notes].join('; ');
+  const dnu=/do not use/i.test(p.how);
+  const used=p.used.map(id=>{const s=SKUS.find(x=>x.id===id);return s?`<a href="#pkg/item-${esc(s.slug)}">${esc(id)}</a>`:'';}).join('');
+  return`<div class="dwrap">${BACK}
+<header class="dh"><h2><span class="mono">${esc(p.pn)}</span><span class="nm">${esc(kinds)}</span></h2><div class="tags">${dnu?'<span class="res res-fail">Do not use</span>':''}<span class="tag">Packaging material</span></div></header>
+${HDR}
+<section class="ds"><h3>Details</h3><dl class="dl2"><div><dt>Type</dt><dd>${esc(kinds)}</dd></div><div><dt>How ordered</dt><dd>${esc(p.how||'Not listed')}</dd></div>${notes?`<div><dt>Notes from the slides</dt><dd>${esc(notes)}</dd></div>`:''}</dl></section>
+<section class="ds"><h3>Specification sheets</h3><div id="dReport"></div></section>
+<section class="ds"><h3>Images</h3><div id="dImg"></div></section>
+<section class="ds"><h3>Used in</h3>${used?`<div class="ulist">${used}</div>`:'<p class="none">Not used in any SKU listed on the slides.</p>'}</section>
+</div>`;
+}
+function paintHint(){
+  const h=$('dHint');if(!h)return;
+  h.textContent=!cap.ready?'':!cap.db?'Saved info is not available in this view.':!cap.canEdit?'View only. Editors can add and change info on this page.':'';
+  const mb=$('modeBar');if(mb)mb.innerHTML=canEd()?`<span class="mtog" role="group" aria-label="Page mode"><button type="button" data-mode="view" aria-pressed="${!editMode}">View</button><button type="button" data-mode="edit" aria-pressed="${editMode}">Edit</button></span>`:'';
+}
+function paintTest(force){
+  const el=$('dTest');if(!el||(!force&&busy(el)))return;
+  const list=cur.data.ista||[];const ed=editable();
+  el.innerHTML=(list.length?`<div class="pills">${list.map(x=>`<span class="pill">${esc(x)}${ed?`<button type="button" class="x" data-rm-ista="${esc(x)}" aria-label="Remove ${esc(x)}">×</button>`:''}</span>`).join('')}</div>`:'<p class="none">No test standard chosen yet.</p>')
+   +(ed?`<div class="form"><label for="istaSel">Add a required standard</label><select id="istaSel"><option value="">Choose a standard…</option>${ISTA.filter(x=>!list.includes(x)).map(x=>`<option>${esc(x)}</option>`).join('')}</select></div>`:'');
+}
+function paintFiles(force){
+  const el=$('dReport');if(!el||(!force&&busy(el)))return;
+  const key=cur.col==='parts'?'specs':'reports',what=key==='specs'?'specification sheet':'test report';
+  const list=cur.data[key]||[];const ed=editable();
+  const rows=list.map((r,i)=>{
+    const href=r.id?'':(/^https:\/\//.test(r.url||'')?r.url:'');
+    const nm=esc(r.name||what);
+    if(r.path)return`<li class="spl">${r.img&&/^\/_blob\/[a-z0-9]+$/.test(r.img)?`<a class="spv" data-blob-href="${esc(r.img.slice(7))}" target="_blank" rel="noopener"><img data-blob-src="${esc(r.img.slice(7))}" alt="Preview of ${nm}" loading="lazy"></a>`:''}<div>${nm} <code class="pth">${esc(r.path)}</code> <button type="button" class="btn sm" data-copy="${i}">Copy path</button>${ed?`<button type="button" class="x" data-rm-file="${i}" aria-label="Remove ${nm}">×</button>`:''}</div></li>`;
+    return`<li>${r.id?`<a data-blob-href="${esc(r.id)}" target="_blank" rel="noopener">${nm}</a>`:href?`<a href="${esc(href)}" target="_blank" rel="noopener">${nm}</a>`:nm}${ed?`<button type="button" class="x" data-rm-file="${i}" aria-label="Remove ${nm}">×</button>`:''}</li>`;
+  }).join('');
+  el.innerHTML=(rows?`<ul class="flist">${rows}</ul>`:`<p class="none">No ${what} added yet.</p>`)
+   +(ed?`<div class="form"><label for="rName">Name</label><input id="rName" type="text" placeholder="${key==='specs'?'e.g. Box spec sheet rev B':'e.g. ISTA 3A report, Nov 2026'}"><label for="rUrl">Link (SharePoint or any https address)</label><input id="rUrl" type="url" placeholder="https://"><button id="rAdd" class="btn" type="button">Add link</button></div>`:'')
+   +(ed&&cap.assets?`<div class="form"><label for="rFile">Or upload a file</label><input id="rFile" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt"></div>`:'');
+}
+let pasteTo=null;
+const target=()=>pasteTo||((cur.data.hero&&cur.data.hero.id)?'images':'hero');
+function markArmed(){R.querySelectorAll('.dz').forEach(el=>el.classList.toggle('armed',el.getAttribute('data-zone')===target()));}
+function paintHero(force){
+  const el=$('dHero');if(!el||(!force&&busy(el)))return;
+  const hr=cur.data.hero,ed=editable();
+  el.innerHTML=(hr&&hr.id?`<figure class="herof"><a data-blob-href="${esc(hr.id)}" target="_blank" rel="noopener"><img class="hero" data-blob-src="${esc(hr.id)}" alt="${esc(hr.name||'Item image')}"></a>${ed?'<button type="button" class="x" data-rm-hero aria-label="Remove item image">×</button>':''}</figure>`:'<p class="none">No item image yet.</p>')
+   +(ed&&cap.assets?`<div class="dz" data-zone="hero" tabindex="0">A screenshot of the item itself. Click here, then press Ctrl+V to paste, drop an image, or choose a file.${hr&&hr.id?' A new image replaces the current one.':''}<div class="form"><label for="hFile">Item image</label><input id="hFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div></div>`:'');
+}
+function paintImages(force){
+  const el=$('dImg');if(!el||(!force&&busy(el)))return;
+  const list=cur.data.images||[];const ed=editable();
+  el.innerHTML=(list.length?`<div class="imgs">${list.map((r,i)=>`<figure><a data-blob-href="${esc(r.id)}" target="_blank" rel="noopener"><img data-blob-src="${esc(r.id)}" alt="${esc(r.name||'Image')}" loading="lazy"></a>${ed?`<button type="button" class="x" data-rm-img="${i}" aria-label="Remove image">×</button>`:''}</figure>`).join('')}</div>`:'<p class="none">No images yet.</p>')
+   +(ed&&cap.assets?`<div class="dz" id="dz" data-zone="images" tabindex="0">Packaged photos or screenshots. Click here, then press Ctrl+V to paste, drop images, or choose files.<div class="form"><label for="iFile">Add images</label><input id="iFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple></div></div>`:'');
+}
+function paintTihi(force){
+  const el=$('dTihi');if(!el||(!force&&busy(el)))return;
+  const t=cur.data.tihi||{};const ed=editable();
+  const tot=t.ti&&t.hi?t.ti*t.hi:null;
+  const res=`<span class="res res-${esc(t.result||'')}">${esc(RES[t.result||'']||'Not tested')}</span>`;
+  if(!ed){
+    const has=t.ti||t.hi||t.pallet||t.height||t.weight||t.notes||t.result;
+    el.innerHTML=has?`<dl class="dl2"><div><dt>Ti (units per layer)</dt><dd>${t.ti||'—'}</dd></div><div><dt>Hi (layers high)</dt><dd>${t.hi||'—'}</dd></div><div><dt>Units per pallet</dt><dd>${tot||'—'}</dd></div><div><dt>Pallet size</dt><dd>${esc(t.pallet||'—')}</dd></div><div><dt>Loaded height</dt><dd>${esc(t.height||'—')}</dd></div><div><dt>Loaded weight</dt><dd>${esc(t.weight||'—')}</dd></div><div><dt>Result</dt><dd>${res}</dd></div></dl>${t.notes?`<p class="note">${esc(t.notes)}</p>`:''}`:'<p class="none">No tested Ti:Hi results added yet.</p>';
+    return;
+  }
+  el.innerHTML=`<div class="tg"><div><label for="tTi">Ti (units per layer)</label><input id="tTi" type="number" min="1" step="1" value="${t.ti||''}"></div><div><label for="tHi">Hi (layers high)</label><input id="tHi" type="number" min="1" step="1" value="${t.hi||''}"></div><div><label>Units per pallet</label><b class="mono" id="tTot">${tot||'—'}</b></div><div><label for="tPal">Pallet size</label><input id="tPal" type="text" value="${esc(t.pallet||'')}" placeholder="e.g. 48 x 40"></div><div><label for="tHt">Loaded height</label><input id="tHt" type="text" value="${esc(t.height||'')}"></div><div><label for="tWt">Loaded weight</label><input id="tWt" type="text" value="${esc(t.weight||'')}"></div><div><label for="tRes">Result</label><select id="tRes">${Object.entries(RES).map(([k,l])=>`<option value="${k}"${(t.result||'')===k?' selected':''}>${l}</option>`).join('')}</select></div><div class="wide"><label for="tNotes">Notes</label><textarea id="tNotes" rows="3">${esc(t.notes||'')}</textarea></div></div><div class="btns"><button id="tFill" class="btn alt" type="button">Fill from calculated</button><button id="tSave" class="btn" type="button">Save tested results</button></div>`;
+}
+const curItem=()=>cur.col==='items'?SKUS.find(x=>x.slug===cur.slug):null;
+function paintCalc(){
+  const el=$('dCalc'),s=curItem();if(!el||!s)return;
+  const sig=JSON.stringify(variantsOf(s).map(v=>[v.od,v.ship]));
+  if(el.dataset.sig===sig)return;
+  el.dataset.sig=sig;el.innerHTML=calcHTML(s);
+}
+function paintSizes(force){
+  const el=$('dSizes'),s=curItem();if(!el||!s)return;
+  const vs=variantsOf(s),ed=editable();
+  const sig=JSON.stringify([vs.map(v=>[v.od,v.ship,!!v.edited]),ed]);
+  if(!force&&(busy(el)||el.dataset.sig===sig))return;
+  el.dataset.sig=sig;
+  const unit=s.fam==='rdw'?' (in, assumed)':' (in)';
+  const none='<span class="none">Not listed</span>';
+  if(!ed){
+    el.innerHTML=`<div class="tw"><table><thead><tr><th>Package</th><th>Outside size${unit}</th><th>Weight</th></tr></thead><tbody>${vs.map(v=>`<tr><td>${esc(v.label||'Standard')}${v.edited?' <span class="tag">edited</span>':''}</td><td class="mono">${v.od?esc(v.od.replace(/ x /g,' × ')):none}</td><td class="mono">${v.ship?esc(lb(v.ship)):none}</td></tr>`).join('')}</tbody></table></div>`;
+    return;
+  }
+  el.innerHTML=`<div class="tw"><table class="szt"><thead><tr><th>Package</th><th>Length${unit}</th><th>Width</th><th>Height</th><th>Weight (lb)</th><th></th></tr></thead><tbody>${vs.map((v,i)=>{
+    const d=(v.od||'').split(' x ');
+    return`<tr><td>${esc(v.label||'Standard')}${v.edited?' <span class="tag">edited</span>':''}</td><td><input id="sL${i}" type="text" inputmode="decimal" aria-label="Length" value="${esc(d[0]||'')}"></td><td><input id="sW${i}" type="text" inputmode="decimal" aria-label="Width" value="${esc(d[1]||'')}"></td><td><input id="sH${i}" type="text" inputmode="decimal" aria-label="Height" value="${esc(d[2]||'')}"></td><td><input id="sWt${i}" type="text" inputmode="decimal" aria-label="Weight in pounds" value="${esc(v.ship||'')}"></td><td class="szb"><button type="button" class="btn" data-sz-save="${i}">Save</button>${(v.od||v.ship)?`<button type="button" class="btn danger" data-sz-del="${i}">Delete</button>`:''}${v.edited?`<button type="button" class="btn alt" data-sz-reset="${i}">Reset</button>`:''}</td></tr>`;}).join('')}</tbody></table></div><p class="note">Enter sizes as decimals or fractions, like 22 11/16. Changes replace the deck values on this site, including Ti:Hi and the search list. Delete clears a package's size and weight. Reset goes back to the deck value.</p>`;
+}
+/* ---------- new items and editable materials ---------- */
+const KINDS5=['Box','Tray','Pad','Insert','Other'];
+const MKS=['','Make','Purchase','Purchase / make','Bulk purchase'];
+const FAMOPT=[['h5cfg','H5 configuration'],['h5comp','H5 component'],['rdw','Redwood']];
+const matRow=(k='Box',pn='',n='')=>`<tr class="mrow"><td><select class="mk" aria-label="Type">${KINDS5.map(x=>`<option${x===k?' selected':''}>${x}</option>`).join('')}</select></td><td><input class="mp" type="text" aria-label="Part number" value="${esc(pn)}" placeholder="e.g. PP718471"></td><td><input class="mn" type="text" aria-label="Note" value="${esc(n||'')}" placeholder="optional"></td><td><button type="button" class="x" data-mat-rm aria-label="Remove material">×</button></td></tr>`;
+const readRows=el=>[...el.querySelectorAll('tr.mrow')].map(tr=>[tr.querySelector('.mp').value.trim(),tr.querySelector('.mk').value,tr.querySelector('.mn').value.trim()]).filter(r=>r[0]);
+const matTable=rows=>`<div class="tw"><table class="szt"><thead><tr><th>Type</th><th>Part number</th><th>Note</th><th></th></tr></thead><tbody>${rows.map(r=>matRow(r[1],r[0],r[2])).join('')}</tbody></table></div><button type="button" class="btn alt" data-mat-add>Add material</button>`;
+function paintMats(force){
+  const el=$('dMats'),s=curItem();if(!el||!s)return;
+  const vs=variantsOf(s),ed=editable();
+  const sig=JSON.stringify([vs.map(v=>[v.parts,!!v.pedited]),ed]);
+  if(!force&&(busy(el)||el.dataset.sig===sig))return;
+  el.dataset.sig=sig;
+  el.innerHTML=vs.map((v,i)=>{
+    const head=v.label||v.pedited?`<div class="vl">${esc(v.label||'')}${v.pedited?' <span class="tag">edited</span>':''}</div>`:'';
+    if(!ed)return`<div class="mv">${head}${v.parts.length?`<div class="tw"><table><thead><tr><th>Type</th><th>Part number</th><th>Note</th><th>How ordered</th></tr></thead><tbody>${v.parts.map(([pn,k,n])=>`<tr><td><span class="k k-${k}">${k}</span></td><td><a class="lnk mono" href="#pkg/part-${esc(pkey(pn))}" title="Open the page for ${esc(pn)}">${esc(pn)}</a></td><td>${esc(n||'')}</td><td>${esc(HOW[pkey(pn)]||'')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="none">No packaging listed</p>'}</div>`;
+    return`<div class="mv" data-mv="${i}">${head}${matTable(v.parts)}<div class="btns"><button type="button" class="btn" data-mat-save="${i}">Save materials</button>${v.pedited?`<button type="button" class="btn alt" data-mat-reset="${i}">Reset</button>`:''}</div></div>`;
+  }).join('');
+}
+function paintMeta(force){
+  const el=$('dMeta'),s=curItem();if(!el||!s||!s.custom)return;
+  if(!editable()){el.innerHTML=canEd()?'<p class="none">Switch to Edit to change or delete this item.</p>':'<p class="none">Only editors can change this item.</p>';return;}
+  if(!force&&(busy(el)||el.dataset.done))return;
+  el.dataset.done='1';
+  const o=(arr,cur)=>arr.map(a=>{const v=Array.isArray(a)?a[0]:a,l=Array.isArray(a)?a[1]:a;return`<option value="${esc(v)}"${v===cur?' selected':''}>${esc(l||'Not set')}</option>`;}).join('');
+  el.innerHTML=`<div class="tg"><div><label for="mName">Name</label><input id="mName" type="text" value="${esc(s.name||'')}"></div><div><label for="mFam">Family</label><select id="mFam">${o(FAMOPT,s.fam)}</select></div><div><label for="mMk">Make or buy</label><select id="mMk">${o(MKS,s.mk||'')}</select></div><div><label for="mQty">Est qty</label><input id="mQty" type="number" min="0" step="1" value="${s.qty!=null?esc(s.qty):''}"></div><div class="wide"><label for="mSpec">Description</label><input id="mSpec" type="text" value="${esc(s.specs||'')}"></div><div><label for="mWr">Weight range</label><input id="mWr" type="text" value="${esc(s.wr||'')}" placeholder="e.g. 0-25 lb each"></div><div><label for="mMon">Monitor sizes</label><input id="mMon" type="text" value="${esc(s.mon||'')}" placeholder='e.g. 24", 27"'></div></div><div class="btns"><button id="mSave" class="btn" type="button">Save details</button><button id="mDel" class="btn danger" type="button">Delete item</button></div><p class="note">This item was created here, so it can be edited and deleted. Deleting also removes its test info. Uploaded files stay in storage.</p>`;
+}
+function pkgBlock(){
+  return`<div class="pkg" data-pkg><div class="tg"><div class="wide"><label>Package name (optional, for items with more than one package)</label><input class="pLabel" type="text"></div><div><label>Length (in)</label><input class="pL" type="text" inputmode="decimal"></div><div><label>Width (in)</label><input class="pW" type="text" inputmode="decimal"></div><div><label>Height (in)</label><input class="pH" type="text" inputmode="decimal"></div><div><label>Weight (lb)</label><input class="pWt" type="text" inputmode="decimal"></div></div>${matTable([['','Box','']])}<div class="btns"><button type="button" class="btn danger" data-pkg-rm>Remove package</button></div></div>`;
+}
+function newHTML(){
+  const o=arr=>arr.map(a=>{const v=Array.isArray(a)?a[0]:a,l=Array.isArray(a)?a[1]:a;return`<option value="${esc(v)}">${esc(l||'Not set')}</option>`;}).join('');
+  return`<div class="dwrap">${BACK}<header class="dh"><h2><span class="nm">New item</span></h2></header>${HDR}
+<section class="ds"><h3>Item</h3><div class="tg"><div><label for="nId">SKU or item number</label><input id="nId" type="text"></div><div><label for="nName">Name</label><input id="nName" type="text"></div><div><label for="nFam">Family</label><select id="nFam">${o(FAMOPT)}</select></div><div><label for="nMk">Make or buy</label><select id="nMk">${o(MKS)}</select></div><div class="wide"><label for="nSpec">Description</label><input id="nSpec" type="text" placeholder="e.g. T/D mount, 14 in pole, single yoke"></div><div><label for="nWr">Weight range</label><input id="nWr" type="text" placeholder="e.g. 0-25 lb each"></div><div><label for="nMon">Monitor sizes</label><input id="nMon" type="text" placeholder='e.g. 24", 27"'></div><div><label for="nQty">Est qty</label><input id="nQty" type="number" min="0" step="1"></div></div></section>
+<section class="ds"><h3>Packages, sizes and materials</h3><div id="pkgs">${pkgBlock()}</div><div class="btns"><button type="button" class="btn alt" data-pkg-add>Add another package</button></div></section>
+<div class="btns"><button id="nCreate" class="btn" type="button">Create item</button></div></div>`;
+}
+const rngOf=c=>[c.wr?'Weight range '+c.wr:'',c.mon||''].filter(Boolean).join(' · ');
+function rebuildSkus(){
+  SKUS=BASE.concat(Object.entries(customDocs).map(([slug,c])=>({...c,slug,custom:true,rng:rngOf(c),v:(c.v&&c.v.length)?c.v:[{parts:[]}]})));
+}
+function paintDyn(force){
+  paintHint();paintHero(force);paintTest(force);paintFiles(force);paintImages(force);paintSizes(force);paintCalc();paintMats(force);paintTihi(force);paintMeta(force);markArmed();
+}
+function ensureSub(){
+  if(!inDetail||!cap.db||cur.unsub||cur.col==='new')return;
+  const col=cur.col,slug=cur.slug;cur.loaded=false;clearTimeout(cur.timer);
+  cur.timer=setTimeout(()=>{if(!cur.loaded)msg('Saved info could not be loaded yet.');},10000);
+  try{
+    cur.unsub=cap.db.doc(col+'/'+slug).onSnapshot(snap=>{
+      if(cur.slug!==slug||cur.col!==col)return;
+      cur.data=snap.exists?{...snap.data()}:{};
+      if(!snap.metadata.fromCache){cur.loaded=true;clearTimeout(cur.timer);}
+      paintDyn(false);
+    },()=>{cur.unsub=null;msg('Saved info is not available right now.');});
+  }catch(e){cur.unsub=null;}
+}
+function openDetail(col,slug,html){
+  if(!inDetail)listScroll=window.scrollY;
+  if(cur.unsub){cur.unsub();cur.unsub=null;}
+  clearTimeout(cur.timer);
+  cur.col=col;cur.slug=slug;cur.data={};inDetail=true;pasteTo=null;
+  $('listView').hidden=true;dv.hidden=false;dv.innerHTML=html;
+  paintDyn(true);ensureSub();window.scrollTo({top:0});
+}
+function closeDetail(){
+  if(cur.unsub){cur.unsub();cur.unsub=null;}
+  clearTimeout(cur.timer);cur.data={};cur.col=null;cur.slug=null;
+  const was=inDetail;inDetail=false;
+  dv.hidden=true;dv.innerHTML='';$('listView').hidden=false;
+  if(was)window.scrollTo({top:listScroll});
+}
+function route(){
+  const h=ph();
+  if(h==='#new'){if(editable()){const hh0=h;if(hh0!==trail[trail.length-1]){if(trail.length>1&&hh0===trail[trail.length-2])trail.pop();else trail.push(hh0);}openDetail('new','new',newHTML());}else closeDetail();return;}
+  const hh=h||'#all';
+  if(hh!==trail[trail.length-1]){if(trail.length>1&&hh===trail[trail.length-2])trail.pop();else trail.push(hh);}
+  let m=h.match(/^#item-(.+)$/);const s=m&&SKUS.find(x=>x.slug===m[1]);
+  if(s){openDetail('items',s.slug,itemHTML(s));return;}
+  m=h.match(/^#part-(.+)$/);const p=m&&partMap.get(m[1]);
+  if(p){openDetail('parts',p.k,partHTML(p));return;}
+  closeDetail();
+}
+async function uploadFiles(files,key){
+  if(!editable()||!cap.assets||!files.length)return;
+  if(key==='hero')files=files.slice(0,1);
+  msg('Uploading…');const out=[];
+  for(const f of files){
+    try{const r=await cap.assets.upload(f);out.push({id:r.id,name:f.name});}
+    catch(e){msg('Upload failed for '+f.name+': '+((e&&e.message)||'try again'));}
+  }
+  if(!out.length)return;
+  if(key==='hero'){
+    const old=cur.data.hero;await save({hero:out[0]});
+    if(old&&old.id&&cap.assets){try{await cap.assets.delete(old.id);}catch(err){}}
+    paintDyn(true);return;
+  }
+  await save({[key]:(cur.data[key]||[]).concat(out)});
+  paintDyn(true);
+}
+const fileKey=()=>cur.col==='parts'?'specs':'reports';
+dv.addEventListener('click',e=>{
+  const b=e.target.closest&&e.target.closest('[data-mode]');if(!b||!canEd())return;
+  editMode=b.getAttribute('data-mode')==='edit';
+  if(cur.col==='new'&&!editMode){go('#all');return;}
+  paintDyn(true);
+});
+dv.addEventListener('click',async e=>{
+  const t=e.target;let b;
+  if((b=t.closest('[data-back]'))){e.preventDefault();if(trail.length>1){const from=ph();history.back();setTimeout(()=>{if(ph()===from)go('#all');},250);}else go('#all');return;}
+  if((b=t.closest('[data-rm-ista]'))){const v=b.getAttribute('data-rm-ista');await save({ista:(cur.data.ista||[]).filter(x=>x!==v)});paintTest(true);return;}
+  if((b=t.closest('[data-rm-file]'))){const i=+b.getAttribute('data-rm-file'),k=fileKey();await save({[k]:(cur.data[k]||[]).filter((_,j)=>j!==i)});paintFiles(true);return;}
+  if((b=t.closest('[data-mat-add]'))){const tb=b.parentElement.querySelector('tbody');if(tb)tb.insertAdjacentHTML('beforeend',matRow());return;}
+  if((b=t.closest('[data-mat-rm]'))){const tr=b.closest('tr');if(tr)tr.remove();return;}
+  if((b=t.closest('[data-mat-save]'))){const i=b.getAttribute('data-mat-save');await save({pk:{[i]:readRows(b.closest('[data-mv]'))}});paintMats(true);return;}
+  if((b=t.closest('[data-mat-reset]'))){const i=b.getAttribute('data-mat-reset');await save({pk:{[i]:null}});paintMats(true);return;}
+  if((b=t.closest('[data-pkg-add]'))){$('pkgs').insertAdjacentHTML('beforeend',pkgBlock());return;}
+  if((b=t.closest('[data-pkg-rm]'))){if(dv.querySelectorAll('[data-pkg]').length>1)b.closest('[data-pkg]').remove();else msg('An item needs at least one package.');return;}
+  if(t.id==='nCreate'){
+    const id=$('nId').value.trim();
+    if(!id){msg('Enter a SKU or item number.');return;}
+    const v=[];
+    for(const box of dv.querySelectorAll('[data-pkg]')){
+      const dims=['pL','pW','pH'].map(c=>box.querySelector('.'+c).value.trim()),any=dims.some(Boolean);
+      if(any&&dims.some(x=>!x)){msg('Enter length, width and height, or leave all three blank.');return;}
+      if(any&&dims.some(x=>parseIn(x)==null)){msg('Enter sizes as numbers or fractions, like 22 11/16.');return;}
+      const wt=box.querySelector('.pWt').value.trim().replace(/\s*lbs?\.?$/i,'');
+      if(wt&&!/\d/.test(wt)){msg('Enter the weight as a number of pounds.');return;}
+      v.push({label:box.querySelector('.pLabel').value.trim(),parts:readRows(box),od:any?dims.join(' x '):'',ship:wt});
+    }
+    const base=slugOf(id);if(!base){msg('Use letters or numbers in the SKU.');return;}
+    let slug=base,n=2;while(SKUS.some(x=>x.slug===slug)||customDocs[slug])slug=base+'-'+n++;
+    const custom={id,fam:$('nFam').value,name:$('nName').value.trim(),mk:$('nMk').value,specs:$('nSpec').value.trim(),wr:$('nWr').value.trim(),mon:$('nMon').value.trim(),qty:num($('nQty').value),v};
+    if(!cap.db){msg('Saving is not available in this view.');return;}
+    try{await cap.db.doc('items/'+slug).set({custom});}catch(err){msg('Could not create the item: '+((err&&err.message)||'try again'));return;}
+    customDocs[slug]=custom;rebuildSkus();reindex();render();go('#item-'+slug);return;
+  }
+  if(t.id==='mSave'){
+    const q=$('mQty').value.trim();
+    await save({custom:{name:$('mName').value.trim(),fam:$('mFam').value,mk:$('mMk').value,specs:$('mSpec').value.trim(),wr:$('mWr').value.trim(),mon:$('mMon').value.trim(),qty:q===''?null:num(q)}});
+    return;
+  }
+  if(t.id==='mDel'){
+    if(!t.dataset.armed){t.dataset.armed='1';t.textContent='Confirm delete';setTimeout(()=>{if(t.isConnected){delete t.dataset.armed;t.textContent='Delete item';}},4000);return;}
+    const slug=cur.slug;
+    try{await cap.db.doc('items/'+slug).delete();}catch(err){msg('Could not delete: '+((err&&err.message)||'try again'));return;}
+    delete customDocs[slug];rebuildSkus();reindex();render();go('#all');return;
+  }
+  if((b=t.closest('[data-sz-del]'))){
+    const i=b.getAttribute('data-sz-del');
+    if(!b.dataset.armed){
+      b.dataset.armed='1';b.textContent='Confirm delete';
+      setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='Delete';}},4000);
+      return;
+    }
+    await save({sz:{[i]:{od:'',ship:''}}});paintSizes(true);paintCalc();msg('Size and weight deleted. Reset brings back the deck values.');return;
+  }
+  if((b=t.closest('[data-sz-reset]'))){const i=b.getAttribute('data-sz-reset');await save({sz:{[i]:null}});paintSizes(true);paintCalc();return;}
+  if((b=t.closest('[data-sz-save]'))){
+    const i=b.getAttribute('data-sz-save'),dims=['L','W','H'].map(k=>$('s'+k+i).value.trim()),wt=$('sWt'+i).value.trim().replace(/\s*lbs?\.?$/i,'');
+    if(dims.some(x=>!x)){msg('Enter length, width and height.');return;}
+    if(dims.some(x=>parseIn(x)==null)){msg('Enter sizes as numbers or fractions, like 22 11/16.');return;}
+    if(wt&&!/\d/.test(wt)){msg('Enter the weight as a number of pounds.');return;}
+    await save({sz:{[i]:{od:dims.join(' x '),ship:wt}}});paintSizes(true);paintCalc();return;
+  }
+  if((b=t.closest('[data-rm-hero]'))){
+    const old=cur.data.hero;await save({hero:null});paintHero(true);markArmed();
+    if(old&&old.id&&cap.assets){try{await cap.assets.delete(old.id);}catch(err){}}
+    return;
+  }
+  if((b=t.closest('[data-rm-img]'))){
+    const i=+b.getAttribute('data-rm-img');const gone=(cur.data.images||[])[i];
+    await save({images:(cur.data.images||[]).filter((_,j)=>j!==i)});paintImages(true);
+    if(gone&&cap.assets){try{await cap.assets.delete(gone.id);}catch(err){}}
+    return;
+  }
+  if(t.hasAttribute&&t.hasAttribute('data-copy')){
+    const r=(cur.data.specs||[])[+t.getAttribute('data-copy')];if(!r)return;
+    let ok=false;try{await navigator.clipboard.writeText(r.path);ok=true;}catch(err){}
+    if(!ok){const c=t.previousElementSibling;if(c){const g=getSelection(),rg=document.createRange();rg.selectNodeContents(c);g.removeAllRanges();g.addRange(rg);try{ok=document.execCommand('copy');}catch(err){}}}
+    t.textContent=ok?'Copied':'Select path, Ctrl+C';setTimeout(()=>{t.textContent='Copy path';},2000);return;
+  }
+  if(t.id==='rAdd'){
+    const k=fileKey(),url=$('rUrl').value.trim(),name=$('rName').value.trim()||(k==='specs'?'Specification sheet':'Test report');
+    if(!/^https:\/\//.test(url)){msg('Enter a link that starts with https://');return;}
+    await save({[k]:(cur.data[k]||[]).concat([{name,url}])});paintFiles(true);return;
+  }
+  if(t.id==='tFill'){
+    const s=SKUS.find(x=>x.slug===cur.slug),r=s&&calcRows(s).find(x=>x.ok);
+    if(!r){msg('No outside size is listed, so nothing to fill in.');return;}
+    $('tTi').value=r.ti;$('tHi').value=r.hi;$('tTot').textContent=r.units;$('tPal').value=PAL.L+' x '+PAL.W;$('tHt').value=r1(r.height)+' in';$('tWt').value=r.wt?r1(r.wt)+' lb':'';
+    msg('Filled from the calculated values. Set the result, review, then save.');return;
+  }
+  if(t.id==='tSave'){
+    await save({tihi:{ti:num($('tTi').value),hi:num($('tHi').value),pallet:$('tPal').value.trim(),height:$('tHt').value.trim(),weight:$('tWt').value.trim(),result:$('tRes').value,notes:$('tNotes').value.trim()}});
+    paintTihi(true);
+  }
+});
+const arm=e=>{const z=e.target.closest&&e.target.closest('[data-zone]');if(z){pasteTo=z.getAttribute('data-zone');markArmed();}};
+dv.addEventListener('click',arm);dv.addEventListener('focusin',arm);
+dv.addEventListener('change',async e=>{
+  const t=e.target;
+  if(t.id==='hFile'){const f=[...t.files];t.value='';pasteTo='hero';await uploadFiles(f,'hero');return;}
+  if(t.id==='istaSel'&&t.value){const v=t.value;await save({ista:(cur.data.ista||[]).filter(x=>x!==v).concat([v])});paintTest(true);return;}
+  if(t.id==='rFile'){const f=[...t.files];t.value='';await uploadFiles(f,fileKey());return;}
+  if(t.id==='iFile'){const f=[...t.files];t.value='';await uploadFiles(f,'images');}
+});
+dv.addEventListener('input',e=>{
+  if(e.target.id==='tTi'||e.target.id==='tHi'){const a=num($('tTi').value),b=num($('tHi').value);$('tTot').textContent=a&&b?a*b:'—';}
+});
+/* paste a screenshot (Ctrl+V) or drop images onto the page */
+const imgFiles=list=>[...list].filter(f=>f&&/^image\//.test(f.type));
+const named=(files)=>files.map((f,i)=>{
+  if(f.name&&!/^image\.(png|jpe?g|gif|webp)$/i.test(f.name))return f;
+  const ext=(f.type.split('/')[1]||'png').replace('jpeg','jpg');
+  const stamp=new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+  return new File([f],'Screenshot '+stamp+(files.length>1?' '+(i+1):'')+'.'+ext,{type:f.type});
+});
+document.addEventListener('paste',e=>{
+  if(!visible()||!inDetail||!editable()||!cap.assets||!e.clipboardData)return;
+  let files=imgFiles(e.clipboardData.files||[]);
+  if(!files.length)files=imgFiles([...(e.clipboardData.items||[])].filter(i=>i.kind==='file').map(i=>i.getAsFile()));
+  if(!files.length)return;
+  e.preventDefault();uploadFiles(named(files),target());
+});
+dv.addEventListener('dragover',e=>{if(editable()&&cap.assets&&e.target.closest('#dImg,#dHero'))e.preventDefault();});
+dv.addEventListener('drop',e=>{
+  if(!(editable()&&cap.assets&&e.target.closest('#dImg,#dHero')))return;
+  const key=e.target.closest('#dHero')?'hero':'images',files=imgFiles(e.dataTransfer?e.dataTransfer.files:[]);
+  e.preventDefault();if(files.length)uploadFiles(named(files),key);
+});
+$('newItem').addEventListener('click',()=>{editMode=true;go('#new');});
+
+/* ---------- Supabase adapter: the doc / collection / asset calls the tab was written against ---------- */
+const BUCKET="pkgstrat";
+const coId=()=>PROFILE&&PROFILE.company_id;
+const docSubs=new Set(),colSubs=new Set();
+const snapOf=(id,d)=>({id,exists:d!=null,data:()=>d||{},metadata:{fromCache:false}});
+function merge(a,b){
+  const o={...(a||{})};
+  for(const k in b){const v=b[k];
+    if(v===null)delete o[k];
+    else if(v&&typeof v==="object"&&!Array.isArray(v)&&o[k]&&typeof o[k]==="object"&&!Array.isArray(o[k]))o[k]=merge(o[k],v);
+    else o[k]=v;}
+  return o;
+}
+async function readDoc(col,slug){
+  const {data,error}=await sb.from("pkg_docs").select("data").eq("company_id",coId()).eq("col",col).eq("slug",slug).maybeSingle();
+  if(error)throw error;return data?data.data:null;
+}
+async function readCol(col){
+  const {data,error}=await sb.from("pkg_docs").select("slug,data").eq("company_id",coId()).eq("col",col);
+  if(error)throw error;return data||[];
+}
+function changed(col,slug,d){
+  docSubs.forEach(s=>{if(s.col===col&&s.slug===slug)s.cb(snapOf(slug,d));});
+  colSubs.forEach(s=>{if(s.col===col)s.refresh();});
+}
+async function writeDoc(col,slug,d){
+  const {error}=await sb.from("pkg_docs").upsert({company_id:coId(),col,slug,data:d,updated_by:PROFILE.id,updated_at:new Date().toISOString()},{onConflict:"company_id,col,slug"});
+  if(error)throw error;changed(col,slug,d);
+}
+const DB={
+  doc(path){const i=path.indexOf("/"),col=path.slice(0,i),slug=path.slice(i+1);return{
+    async get(){return snapOf(slug,await readDoc(col,slug));},
+    set:d=>writeDoc(col,slug,d),
+    async update(p){await writeDoc(col,slug,merge(await readDoc(col,slug),p));},
+    async delete(){
+      const {data,error}=await sb.from("pkg_docs").delete().eq("company_id",coId()).eq("col",col).eq("slug",slug).select("slug");
+      if(error)throw error;if(!data||!data.length)throw new Error("Nothing was deleted.");
+      changed(col,slug,null);
+    },
+    onSnapshot(cb,err){
+      const s={col,slug,cb};docSubs.add(s);
+      readDoc(col,slug).then(d=>{if(docSubs.has(s))cb(snapOf(slug,d));},e=>{docSubs.delete(s);if(err)err(e);});
+      return()=>docSubs.delete(s);
+    }};},
+  collection(col){return{onSnapshot(cb,err){
+    const s={col,refresh:()=>readCol(col).then(rows=>{if(colSubs.has(s))cb({docs:rows.map(r=>snapOf(r.slug,r.data))});},e=>{if(err)err(e);})};
+    colSubs.add(s);s.refresh();return()=>colSubs.delete(s);
+  }};}
+};
+const ASSETS={
+  async upload(f){
+    const id=(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)).replace(/[^a-z0-9]/g,"");
+    const {error}=await sb.storage.from(BUCKET).upload(coId()+"/"+id,f,{contentType:f.type||undefined});
+    if(error)throw error;return{id};
+  },
+  async delete(id){await sb.storage.from(BUCKET).remove([coId()+"/"+id]);}
+};
+/* uploaded files: the page renders data-blob-src / data-blob-href, these get short-lived signed links */
+const signed=new Map();let hyT=0;
+async function hydrate(){
+  const els=[...R.querySelectorAll("[data-blob-src]:not([data-blob-ok]),[data-blob-href]:not([data-blob-ok])")];
+  if(!els.length||!coId())return;
+  const idOf=el=>el.getAttribute("data-blob-src")||el.getAttribute("data-blob-href");
+  const now=Date.now(),need=[...new Set(els.map(idOf))].filter(id=>{const c=signed.get(id);return !c||now-c.t>45*60e3;});
+  if(need.length){
+    const {data}=await sb.storage.from(BUCKET).createSignedUrls(need.map(id=>coId()+"/"+id),3600);
+    (data||[]).forEach((r,i)=>{if(r&&r.signedUrl)signed.set(need[i],{u:r.signedUrl,t:now});});
+  }
+  els.forEach(el=>{const c=signed.get(idOf(el));if(!c)return;el.setAttribute("data-blob-ok","");
+    if(el.hasAttribute("data-blob-src"))el.src=c.u;else el.href=c.u;});
+}
+new MutationObserver(()=>{clearTimeout(hyT);hyT=setTimeout(()=>hydrate().catch(()=>{}),30);}).observe(R,{childList:true,subtree:true});
+
+/* ---------- start, reset, show ---------- */
+let started=false,colUnsub=null,wasVisible=false;
+function status(t){const el=$("pkStatus");el.textContent=t||"";el.hidden=!t;}
+function setDeck(d){
+  BASE=(d&&Array.isArray(d.base)?d.base:[]).map(s=>({...s}));HOW=(d&&d.how)||{};EXTRA_PARTS=(d&&d.extra)||[];
+  slugBase();reviewCount=BASE.filter(s=>s.review&&s.review.length).length;
+  rebuildSkus();reindex();renderFilters();render();
+}
+async function start(){
+  started=true;
+  cap.db=DB;cap.assets=ASSETS;cap.canEdit=canBoxTools();cap.ready=true;
+  $("newItem").hidden=!canEd();
+  status("Loading packaging data…");
+  let deck=null;
+  try{deck=await readDoc("meta","deck");}catch(e){status("Couldn't load the packaging data: "+(e.message||e));return;}
+  if(!started)return;
+  status(deck?"":"The packaging deck data hasn't been loaded into the database yet.");
+  setDeck(deck);
+  colUnsub=DB.collection("items").onSnapshot(snap=>{
+    const m={},o={},k={},c={};
+    snap.docs.forEach(d=>{const x=d.data()||{},hr=x.hero;if(hr&&hr.id)m[d.id]=hr.id;if(x.sz)o[d.id]=x.sz;if(x.pk)k[d.id]=x.pk;if(x.custom)c[d.id]=x.custom;});
+    if(JSON.stringify([m,o,k,c])===JSON.stringify([heroMap,ovMap,pkMap,customDocs]))return;
+    heroMap=m;ovMap=o;pkMap=k;customDocs=c;rebuildSkus();reindex();render();
+    if(!visible())return;
+    if(!inDetail&&/^#(item|part)-/.test(ph()))route();
+    else if(inDetail&&cur.col==='items'&&!SKUS.some(x=>x.slug===cur.slug))route();
+  },()=>{});
+  if(ph()==='#new'&&canEd())editMode=true;
+  if(visible())route();
+}
+function reset(){
+  started=false;if(colUnsub){colUnsub();colUnsub=null;}
+  closeDetail();docSubs.clear();colSubs.clear();signed.clear();
+  Object.assign(cap,{db:null,assets:null,canEdit:false,ready:false});editMode=false;
+  heroMap={};ovMap={};pkMap={};customDocs={};setDeck(null);status("");$("newItem").hidden=true;
+}
+function show(){
+  if(!wasVisible){trail.length=0;trail.push(ph()||'#all');}
+  wasVisible=true;
+  if(!started&&PROFILE){start();return;}
+  route();
+}
+function hide(){if(wasVisible){wasVisible=false;closeDetail();}}
+setDeck(null);
+return{show,hide,reset};
+})();
+
 /* ---------- PAGES ---------- */
-const PAGES={builder:"builderPage",compare:"comparePage",ship:"shipPage",boxes:"boxesPage",labels:"labelsPage",redwood:"redwoodPage",parts:"partsPage",ef008:"ef008Page"};
-const PAGE_OK={builder:()=>!isVendorUser(),compare:canBoxTools,ship:canBoxTools,boxes:canBoxTools,labels:canLabels,redwood:canManage,parts:()=>!isVendorUser(),ef008:()=>isVendorUser()||IS_ADMIN};
+const PAGES={builder:"builderPage",compare:"comparePage",ship:"shipPage",boxes:"boxesPage",labels:"labelsPage",redwood:"redwoodPage",parts:"partsPage",ef008:"ef008Page",pkg:"pkgPage"};
+const PAGE_OK={builder:()=>!isVendorUser(),compare:canBoxTools,ship:canBoxTools,boxes:canBoxTools,labels:canLabels,redwood:canManage,parts:()=>!isVendorUser(),ef008:()=>isVendorUser()||IS_ADMIN,pkg:()=>!!PROFILE&&!isVendorUser()};
 function applyRole(){
   renderLib();
   SHIPS=[];SHPCUR=null;shpArm=shpDelArm=null;shpLoad();
   LBLIB=[];lbLibStarted=false;lbRenderLib(); // reloads for this account when the label page opens
   RWLIB=[];rwLibStarted=false;rwRenderLib();RWRES=[];rwResStarted=false;rwRenderSaved();
   rpInv.state="idle";rpInv.rows=[]; // the stocked boxes reload for this account when Replacement Part opens
+  PKG.reset(); // Packaging strategies reloads for this account
   Object.assign(EF,{list:[],loaded:false,cur:null,w:null,files:[],newOpen:false,dirty:false,arm:"",preview:false,pv:null}); // EF-008 reloads for this account
   document.querySelector('.pagenav [data-page="ef008"]').textContent="Vendor packaging plans";
   document.querySelectorAll(".pagenav button").forEach(b=>b.hidden=!PAGE_OK[b.dataset.page]());
@@ -4512,6 +5444,7 @@ function applyRole(){
   showPage(location.hash.slice(1));
 }
 function showPage(pg){
+  pg=String(pg||"").split("/")[0]; // #pkg/item-... is a sub-page of Packaging strategies
   const home=isVendorUser()?"ef008":"builder"; // vendors only have the EF-008 page
   if(isVendorUser())pg=home;
   if(!PAGE_OK[pg])pg=home;
@@ -4519,10 +5452,12 @@ function showPage(pg){
     // Not allowed for this role (or still signing in): show the builder but keep the link,
     // so #boxes still opens once an engineer's account has loaded.
     for(const k in PAGES)$(PAGES[k]).hidden=k!==home;
+    PKG.hide();
     document.querySelectorAll(".pagenav button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.page===home));
     if(PROFILE&&location.hash)history.replaceState(null,"",location.pathname+location.search);
     return}
   for(const k in PAGES)$(PAGES[k]).hidden=pg!==k;
+  if(pg!=="pkg")PKG.hide();
   if(pg==="boxes"&&!bfStarted){bfStarted=true;bfInit()}
   if(pg==="labels"){lbRender();if(!lbLibStarted&&PROFILE){lbLibStarted=true;lbLoadLib()}}
   if(pg==="redwood"){if(!bfStarted){bfStarted=true;bfInit()}rwStarted=true;rwRun();if(!rwLibStarted&&PROFILE){rwLibStarted=true;rwLoadLib()}if(!rwResStarted&&PROFILE){rwResStarted=true;rwLoadSaved()}}
@@ -4530,10 +5465,11 @@ function showPage(pg){
   if(pg==="parts"){rpStarted=true;if(rpInv.state==="idle"&&PROFILE)rpLoadInv();rpRun()}
   if(pg==="labels"&&!lbFocus){lbFocus=true;window.addEventListener("focus",()=>{if(PROFILE&&!$("labelsPage").hidden)lbLoadLib()})}
   document.querySelectorAll(".pagenav button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.page===pg));
-  const want=pg==="builder"?"":"#"+pg;
+  const want=pg==="builder"?"":pg==="pkg"&&/^#pkg\//.test(location.hash)?location.hash:"#"+pg;
   if(location.hash!==want)history.replaceState(null,"",location.pathname+location.search+want);
+  if(pg==="pkg")PKG.show();
 }
-document.querySelector(".pagenav").addEventListener("click",e=>{const pg=e.target.dataset.page;if(pg){showPage(pg);window.scrollTo(0,0)}});
+document.querySelector(".pagenav").addEventListener("click",e=>{const pg=e.target.dataset.page;if(pg){if(pg==="pkg"&&location.hash!=="#pkg")history.replaceState(null,"",location.pathname+location.search+"#pkg");showPage(pg);window.scrollTo(0,0)}});
 window.addEventListener("hashchange",()=>showPage(location.hash.slice(1)));
 cmpRenderInputs();cmpRerender();showPage(location.hash.slice(1));
 
