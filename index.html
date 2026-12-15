@@ -3412,7 +3412,7 @@ function rwRender(){
     ${rwPkgOk()?`<div class="lib"><div class="lib-row"><label for="rwPkgId">Send to Packaging strategies as item<input id="rwPkgId" autocomplete="off" maxlength="80" value="${esc(rwPkgDefault())}"></label>
       <label for="rwPkgFam">Family<select id="rwPkgFam">${PKG.fams().map(([k,l])=>`<option value="${esc(k)}"${k==="rdw"?" selected":""}>${esc(l)}</option>`).join("")}</select></label>
       <button type="button" id="rwPkgSend">Send to Packaging strategies</button></div>
-      <p id="rwPkgMsg" class="hint" role="status">Creates a new item there with this overpack's outside size (${esc($("rwWall").selectedOptions[0].textContent.replace(/ \(.*/,""))} walls), contents weight, bill of materials, yearly quantity, and this packing picture and the pallet picture as its images.</p></div>`:""}</section>`;
+      <p id="rwPkgMsg" class="hint" role="status">Creates a new item there with this overpack's outside size (${esc($("rwWall").selectedOptions[0].textContent.replace(/ \(.*/,""))} walls), contents weight, bill of materials, yearly quantity, and this packing picture under Packaged images.</p></div>`:""}</section>`;
   // two more box shapes the search found, drawn smaller under the main picture
   if(L.alts.length){
     const opt=(o,id,name)=>{const v=o.box.L*o.box.W*o.box.H,on=rwView===id;
@@ -3483,7 +3483,6 @@ $("rwResults").addEventListener("click",async e=>{if(e.target.id!=="rwPkgSend")r
     const bom=rw.rows.map((r,k)=>({r,k,n:L.units.filter(u=>u.k===k).length})).filter(x=>x.n);
     const specs="Redwood overpack: "+bom.map(({r,n})=>`${String(r.item).trim()||"item"}${String(r.desc||"").trim()?" ("+String(r.desc).trim()+")":""} × ${n}`).join(", ");
     const files=[await svgFile(rwIsoSVG(S.C,S.P,S.title),id+" packing.jpg",1400)];
-    if(L.tihi&&L.tihi.build)files.push(await svgFile(isoSVG(L.tihi.build,L.tihi.o,"Overpack pallet"),id+" pallet.jpg",1400));
     const notes=[`Inside ${[inside.L,inside.W,inside.H].map(rwN).join(" × ")} in${L.pad?`, ${rwN(L.pad)} in per side`:""}; outside adds ${fl} walls (${wall} in per side).`,
       `Weight is the contents only (${fmt(L.wt,1)} lb), not the box.`].concat(L.tihi?[`Redwood Ti:Hi ${L.tihi.r.ti}:${L.tihi.r.hi}, ${L.tihi.r.cases} per ${L.tihi.p.name} pallet.`]:[]);
     const slug=await PKG.createFromRedwood({id,fam:$("rwPkgFam").value,name:"Overpack",specs,qty:rwYear()||null,od,ship:rwN3(L.wt),
@@ -5528,8 +5527,7 @@ async function createFromRedwood(o){
   if(o.notes)doc.redwood=o.notes;
   const imgs=[];
   for(const f of (o.files||[])){try{const r=await ASSETS.upload(f);imgs.push({id:r.id,name:f.name});}catch(e){}}
-  if(imgs[0])doc.hero=imgs[0];
-  if(imgs.length>1)doc.images=imgs.slice(1);
+  if(imgs.length)doc.images=imgs; // Redwood's packing picture goes under Packaged images
   await writeDoc("items",slug,doc);
   customDocs[slug]=custom;rebuildSkus();reindex();render();
   return slug;
