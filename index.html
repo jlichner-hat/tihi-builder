@@ -4725,6 +4725,7 @@ a[data-blob-href]:not([href]){cursor:progress}
 <header class="top">
   <div class="wrap">
     <div class="title"><h1>Packaging strategies</h1><p>H5 and Redwood · box, tray, pad, insert, size, weight</p><button type="button" id="newItem" class="f newb" hidden>+ New item</button></div>
+    <div id="pkImp" class="filters" hidden><button type="button" id="pkImpBtn" class="f newb">Import handoff data (data.zip)</button><input id="pkImpFile" type="file" accept=".zip,application/zip" hidden><span class="count" id="pkImpMsg" role="status" aria-live="polite"></span></div>
     <div class="sbox">
       <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search a SKU or part number, e.g. E5-P02D or 718471" aria-label="Search SKU or part number">
       <button id="clear" type="button" aria-label="Clear search" hidden>×</button>
@@ -5407,13 +5408,68 @@ async function start(){
     else if(inDetail&&cur.col==='items'&&!SKUS.some(x=>x.slug===cur.slug))route();
   },()=>{});
   if(ph()==='#new'&&canEd())editMode=true;
+  paintImport();
   if(visible())route();
 }
+/* one-time import of the handoff's data.zip: spec sheets with previews (parts) and saved item edits */
+function loadJSZip(){
+  if(window.JSZip)return Promise.resolve(window.JSZip);
+  return new Promise((ok,no)=>{const sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";sc.onload=()=>ok(window.JSZip);sc.onerror=()=>no(new Error("Couldn't load the zip reader."));document.head.appendChild(sc);});
+}
+async function paintImport(){
+  let done=null;try{done=canEd()?await readDoc("meta","import"):null;}catch(e){}
+  $("pkImp").hidden=!canEd()||!!done;
+}
+async function importZip(file){
+  const say=t=>{$("pkImpMsg").textContent=t;};
+  const btn=$("pkImpBtn");btn.disabled=true;
+  try{
+    say("Reading the zip…");
+    const zip=await (await loadJSZip()).loadAsync(file);
+    const find=re=>Object.values(zip.files).find(f=>!f.dir&&re.test(f.name));
+    const specF=find(/(^|\/)parts-spec-sheets\.json$/),editF=find(/(^|\/)items-edits\.json$/);
+    if(!specF&&!editF)throw new Error("This zip has no parts-spec-sheets.json or items-edits.json.");
+    let nParts=0,nImg=0,nItems=0;const missing=[],skipped=[];
+    if(specF){
+      const spec=JSON.parse(await specF.async("string")),keys=Object.keys(spec);
+      for(const [i,key] of keys.entries()){
+        say(`Spec sheets: ${i+1} of ${keys.length}…`);
+        const cur0=(await readDoc("parts",key))||{},have=cur0.specs||[];
+        const add=[];
+        for(const r of spec[key]){
+          if(have.some(h=>h.path===r.path))continue;
+          const e={name:r.name,path:r.path};
+          if(r.preview){const pf=find(new RegExp("(^|/)"+r.preview.split("/").pop().replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"$"));
+            if(pf){const blob=await pf.async("blob");const up=await ASSETS.upload(new File([blob],r.preview.split("/").pop(),{type:"image/jpeg"}));e.img="/_blob/"+up.id;nImg++;}
+            else missing.push(r.preview);}
+          add.push(e);
+        }
+        if(add.length){await writeDoc("parts",key,{...cur0,specs:have.concat(add)});nParts++;}
+      }
+    }
+    if(editF){
+      say("Saved item edits…");
+      const ed=JSON.parse(await editF.async("string"));
+      for(const [slug,x] of Object.entries(ed)){
+        const patch={};
+        if(x.material_override_variant0)patch.pk={0:x.material_override_variant0};
+        if(x.custom_item){const c=x.custom_item;patch.custom={id:c.id,fam:c.fam||"h5cfg",name:c.name||"",mk:c.mk||"",specs:c.specs||"",wr:c.wr||"",mon:c.mon||"",qty:c.qty!=null?c.qty:null,v:[{label:"",parts:[],od:"",ship:""}]};}
+        if(x.hero||x.images)skipped.push(slug);
+        if(Object.keys(patch).length){await DB.doc("items/"+slug).update(patch);nItems++;}
+      }
+    }
+    await writeDoc("meta","import",{at:new Date().toISOString(),by:PROFILE.username||"",file:file.name});
+    say(`Imported spec sheets for ${nParts} part numbers (${nImg} previews) and edits for ${nItems} items.`+(skipped.length?` Screenshots aren't in the zip, re-paste them for: ${skipped.join(", ")}.`:"")+(missing.length?` ${missing.length} previews were missing from the zip.`:""));
+  }catch(e){say("Import stopped: "+((e&&e.message)||e)+" Run it again to finish; parts already done are skipped.");}
+  btn.disabled=false;
+}
+$("pkImpBtn").addEventListener("click",()=>$("pkImpFile").click());
+$("pkImpFile").addEventListener("change",e=>{const f=e.target.files[0];e.target.value="";if(f)importZip(f);});
 function reset(){
   started=false;if(colUnsub){colUnsub();colUnsub=null;}
   closeDetail();docSubs.clear();colSubs.clear();signed.clear();
   Object.assign(cap,{db:null,assets:null,canEdit:false,ready:false});editMode=false;
-  heroMap={};ovMap={};pkMap={};customDocs={};setDeck(null);status("");$("newItem").hidden=true;
+  heroMap={};ovMap={};pkMap={};customDocs={};setDeck(null);status("");$("newItem").hidden=true;$("pkImp").hidden=true;
 }
 function show(){
   if(!wasVisible){trail.length=0;trail.push(ph()||'#all');}
