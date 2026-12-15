@@ -577,7 +577,8 @@ th.opt{text-align:right}
     <h1>Redwood</h1>
     <p class="sub">Packaging configurator. Enter a Redwood bill of materials with each item's packaged size and weight, and get the smallest overpack that holds it all, a picture of how it packs, and the closest company and Uline boxes.</p>
   </div>
-  <div class="hdr-actions"><button id="rwExample" type="button">Load example</button>
+  <div class="hdr-actions"><button id="rwNew" type="button" title="Clear the bill of materials and every setting to start a new item">New item</button>
+    <button id="rwExample" type="button">Load example</button>
     <button id="rwClear" type="button">Clear list</button>
     <button id="rwPdfPrint" type="button">Print report</button>
     <button id="rwPdfBtn" class="primary" type="button">Download PDF report</button></div>
@@ -3600,6 +3601,14 @@ $("rwLibList").addEventListener("click",async e=>{
 $("rwAdd").addEventListener("click",()=>{rw.rows.push({item:"",desc:"",L:"",W:"",H:"",wt:"",qty:"1"});rwRenderRows();
   const f=document.querySelector(`#rwList [data-i="${rw.rows.length-1}"] [data-f="item"]`);if(f)f.focus()});
 $("rwExample").addEventListener("click",()=>{rw.rows=RW_EXAMPLE.map(r=>({...r}));rwView="ideal";rwRenderRows();rwRun()});
+// New item: empty bill of materials and every Redwood field back to its default (two clicks, so a stray click can't wipe it)
+$("rwNew").addEventListener("click",e=>{const b=e.currentTarget;
+  if(!b.dataset.armed){b.dataset.armed="1";b.textContent="Click again to clear everything";setTimeout(()=>{delete b.dataset.armed;b.textContent="New item"},4000);return}
+  delete b.dataset.armed;b.textContent="New item";
+  rw={...rw,rows:[{item:"",desc:"",L:"",W:"",H:"",wt:"",qty:"1"}],pad:0,up:false,yearly:"",wall:"0.1875"};
+  $("rwPad").value=0;$("rwUp").checked=false;$("rwYearly").value="";$("rwWall").value="0.1875";
+  ["rwSaveName","rwPaste"].forEach(id=>{if($(id))$(id).value=""});$("rwPasteBox").open=false;$("rwPasteMsg").textContent="";
+  rwView="ideal";rwSave();rwRenderRows();rwRun();window.scrollTo(0,0)});
 $("rwClear").addEventListener("click",()=>{rw.rows=[{item:"",desc:"",L:"",W:"",H:"",wt:"",qty:"1"}];rwView="ideal";rwRenderRows();rwRun()});
 $("rwPad").addEventListener("input",()=>{rw.pad=$("rwPad").value;rwSchedule()});
 $("rwUp").addEventListener("change",()=>{rw.up=$("rwUp").checked;rwRun()});
