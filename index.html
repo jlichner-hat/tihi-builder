@@ -3453,7 +3453,14 @@ function rwTihi(){
   if(!L||!L.ideal){el.innerHTML=`<p class="hint">Enter the bill of materials to see how the smallest overpack stacks on a pallet.</p>`;return null}
   const o=RW_TIHI_OPT,p={...EXAMPLE.pallets[0]},wall=Math.max(0,num($("rwWall").value,0.1875)),fl=$("rwWall").selectedOptions[0].textContent.replace(/ \(.*/,"");
   const ib=L.ideal.box,b={L:ib.L+2*wall,W:ib.W+2*wall,H:ib.H+2*wall},box={...b,wt:L.wt};
-  const r=tiHi(box,p,o),set=`${esc(p.name)} pallet, ${p.H} in tall, ${fmt(p.max)} lb max · ${o.stackH} in max stack height including the pallet · no overhang · box kept upright`;
+  // The overpack itself may lie any way unless its items must stay upright. Even then it never stands on its
+  // longest side: a tall, skinny column of boxes isn't a stable pallet.
+  let r=null;
+  if(rw.up)r=tiHi(box,p,o);
+  else{const d=[b.L,b.W,b.H],mx=Math.max(...d);
+    [[0,1,2],[0,2,1],[1,2,0]].filter(([,,h])=>d[h]<mx-1e-9||d.every(v=>Math.abs(v-mx)<1e-9)).forEach(([i,j,k])=>{
+      const c=tiHi({L:d[i],W:d[j],H:d[k],wt:L.wt},p,o);if(c&&(!r||c.cases>r.cases))r=c});}
+  const set=`${esc(p.name)} pallet, ${p.H} in tall, ${fmt(p.max)} lb max · ${o.stackH} in max stack height including the pallet · no overhang · ${rw.up?"box kept upright, as its items must stay upright":"box laid on whichever side fits most, never standing on its longest side"}`;
   if(!r||r.cases<1){el.innerHTML=`<div class="alert">The ${[b.L,b.W,b.H].map(rwN).join(" × ")} in (outside) overpack doesn't fit on a ${esc(p.name)} pallet within ${o.stackH} in.</div><p class="hint">${set}.</p>`;return null}
   const extra=r.cases-r.ti*r.hi;
   const layers=Array.from({length:r.hi},()=>({sku:{idx:0},cases:r.ti,h:r.h,res:r})).concat(extra>0?[{sku:{idx:0},cases:extra,h:r.h,res:r}]:[]);
