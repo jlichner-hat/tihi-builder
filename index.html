@@ -3409,7 +3409,7 @@ function rwRender(){
     ${X?"":`<div class="lib"><div class="lib-row"><label for="rwBoxName">Add this size to the company box inventory<input id="rwBoxName" autocomplete="off" maxlength="80" value="${esc(rwBoxDefault(A||I))}"></label>
       <button type="button" id="rwAddBox" data-l="${(A||I).box.L}" data-w="${(A||I).box.W}" data-h="${(A||I).box.H}">Add to company boxes</button></div>
       <p id="rwAddMsg" class="hint" role="status">Adds ${[(A||I).box.L,(A||I).box.W,(A||I).box.H].map(rwN).join(" × ")} in (inside) as a new row in the box inventory Google Sheet.</p></div>`}
-    ${rwPkgOk()?`<div class="lib"><div class="lib-row"><label for="rwPkgId">Send to Packaging strategies as item<input id="rwPkgId" autocomplete="off" maxlength="80" value="${esc(rwPkgDefault())}"></label>
+    ${rwPkgOk()?`<div class="lib"><div class="lib-row"><label for="rwPkgId">Send to Packaging strategies as item<input id="rwPkgId" autocomplete="off" maxlength="80" value="${esc(rwPkgIdVal)}" placeholder="e.g. RDW-P12-01TP-VT-TBK"></label>
       <label for="rwPkgFam">Family<select id="rwPkgFam">${PKG.fams().map(([k,l])=>`<option value="${esc(k)}"${k==="rdw"?" selected":""}>${esc(l)}</option>`).join("")}</select></label>
       <button type="button" id="rwPkgSend">Send to Packaging strategies</button></div>
       <p id="rwPkgMsg" class="hint" role="status">Creates a new item there with this overpack's outside size (${esc($("rwWall").selectedOptions[0].textContent.replace(/ \(.*/,""))} walls), contents weight, bill of materials, yearly quantity, and this packing picture under Packaged images.</p></div>`:""}</section>`;
@@ -3469,9 +3469,10 @@ function rwTihi(){
   return {r,build,p,o,dims,b,wall,fl};
 }
 const rwPkgOk=()=>{try{return PKG.canEdit()}catch(e){return false}};
-const rwPkgDefault=()=>{const r=rw.rows.find(r=>String(r.item).trim());return (r?String(r.item).trim()+"-":"RW-")+"OVERPACK"};
+let rwPkgIdVal=""; // kept while the results re-render
 const rwN3=v=>String(+(+v).toFixed(3));
 async function svgFile(svg,name,px){const m=await svgToPng(svg,px);const b=await (await fetch(m.data)).blob();return new File([b],name,{type:"image/jpeg"})}
+$("rwResults").addEventListener("input",e=>{if(e.target.id==="rwPkgId")rwPkgIdVal=e.target.value});
 $("rwResults").addEventListener("click",async e=>{if(e.target.id!=="rwPkgSend")return;
   const b=e.target,m=$("rwPkgMsg"),id=$("rwPkgId").value.trim(),L=rwLast,S=L&&L.shown;
   if(!id){m.textContent="Enter an item number.";return}
@@ -3481,11 +3482,11 @@ $("rwResults").addEventListener("click",async e=>{if(e.target.id!=="rwPkgSend")r
     const wall=Math.max(0,num($("rwWall").value,0.1875)),fl=$("rwWall").selectedOptions[0].textContent.replace(/ \(.*/,"");
     const inside=S.inside,od=[inside.L,inside.W,inside.H].map(v=>rwN3(v+2*wall)).join(" x ");
     const bom=rw.rows.map((r,k)=>({r,k,n:L.units.filter(u=>u.k===k).length})).filter(x=>x.n);
-    const specs="Redwood overpack: "+bom.map(({r,n})=>`${String(r.item).trim()||"item"}${String(r.desc||"").trim()?" ("+String(r.desc).trim()+")":""} × ${n}`).join(", ");
+    const specs="Contents: "+bom.map(({r,n})=>`${String(r.item).trim()||"item"}${String(r.desc||"").trim()?" ("+String(r.desc).trim()+")":""} × ${n}`).join(", ");
     const files=[await svgFile(rwIsoSVG(S.C,S.P,S.title),id+" packing.jpg",1400)];
     const notes=[`Inside ${[inside.L,inside.W,inside.H].map(rwN).join(" × ")} in${L.pad?`, ${rwN(L.pad)} in per side`:""}; outside adds ${fl} walls (${wall} in per side).`,
       `Weight is the contents only (${fmt(L.wt,1)} lb), not the box.`].concat(L.tihi?[`Redwood Ti:Hi ${L.tihi.r.ti}:${L.tihi.r.hi}, ${L.tihi.r.cases} per ${L.tihi.p.name} pallet.`]:[]);
-    const slug=await PKG.createFromRedwood({id,fam:$("rwPkgFam").value,name:"Overpack",specs,qty:rwYear()||null,od,ship:rwN3(L.wt),
+    const slug=await PKG.createFromRedwood({id,fam:$("rwPkgFam").value,name:"",specs,qty:rwYear()||null,od,ship:rwN3(L.wt),
       parts:[S.box?[S.box.name,"Box",`inside ${bfDims(S.box)} in, ${fl}`]:[($("rwBoxName")&&$("rwBoxName").value.trim())||rwBoxDefault({box:inside}),"Box",`New box, inside ${[inside.L,inside.W,inside.H].map(rwN).join(" × ")} in, ${fl}`]],files,noteLines:notes,
       notes:{inside,wall,flute:fl,pad:L.pad,upright:L.up,bom:bom.map(({r,n})=>({item:String(r.item).trim(),desc:String(r.desc||"").trim(),L:r.L,W:r.W,H:r.H,wt:r.wt,qty:n})),text:notes}});
     m.innerHTML=`Created. <a href="#pkg/item-${esc(slug)}">Open ${esc(id)} in Packaging strategies</a>`;
@@ -3604,7 +3605,7 @@ $("rwExample").addEventListener("click",()=>{rw.rows=RW_EXAMPLE.map(r=>({...r}))
 $("rwNew").addEventListener("click",e=>{const b=e.currentTarget;
   if(!b.dataset.armed){b.dataset.armed="1";b.textContent="Click again to clear everything";setTimeout(()=>{delete b.dataset.armed;b.textContent="New item"},4000);return}
   delete b.dataset.armed;b.textContent="New item";
-  rw={...rw,rows:[{item:"",desc:"",L:"",W:"",H:"",wt:"",qty:"1"}],pad:0,up:false,yearly:"",wall:"0.1875"};
+  rwPkgIdVal="";rw={...rw,rows:[{item:"",desc:"",L:"",W:"",H:"",wt:"",qty:"1"}],pad:0,up:false,yearly:"",wall:"0.1875"};
   $("rwPad").value=0;$("rwUp").checked=false;$("rwYearly").value="";$("rwWall").value="0.1875";
   ["rwSaveName","rwPaste"].forEach(id=>{if($(id))$(id).value=""});$("rwPasteBox").open=false;$("rwPasteMsg").textContent="";
   rwView="ideal";rwSave();rwRenderRows();rwRun();window.scrollTo(0,0)});
