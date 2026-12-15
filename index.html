@@ -3486,7 +3486,7 @@ $("rwResults").addEventListener("click",async e=>{if(e.target.id!=="rwPkgSend")r
     const notes=[`Inside ${[inside.L,inside.W,inside.H].map(rwN).join(" × ")} in${L.pad?`, ${rwN(L.pad)} in per side`:""}; outside adds ${fl} walls (${wall} in per side).`,
       `Weight is the contents only (${fmt(L.wt,1)} lb), not the box.`].concat(L.tihi?[`Redwood Ti:Hi ${L.tihi.r.ti}:${L.tihi.r.hi}, ${L.tihi.r.cases} per ${L.tihi.p.name} pallet.`]:[]);
     const slug=await PKG.createFromRedwood({id,fam:$("rwPkgFam").value,name:"Overpack",specs,qty:rwYear()||null,od,ship:rwN3(L.wt),
-      parts:S.box?[[S.box.name,"Box","inside "+bfDims(S.box)+" in"]]:[],files,noteLines:notes,
+      parts:[S.box?[S.box.name,"Box",`inside ${bfDims(S.box)} in, ${fl}`]:[($("rwBoxName")&&$("rwBoxName").value.trim())||rwBoxDefault({box:inside}),"Box",`New box, inside ${[inside.L,inside.W,inside.H].map(rwN).join(" × ")} in, ${fl}`]],files,noteLines:notes,
       notes:{inside,wall,flute:fl,pad:L.pad,upright:L.up,bom:bom.map(({r,n})=>({item:String(r.item).trim(),desc:String(r.desc||"").trim(),L:r.L,W:r.W,H:r.H,wt:r.wt,qty:n})),text:notes}});
     m.innerHTML=`Created. <a href="#pkg/item-${esc(slug)}">Open ${esc(id)} in Packaging strategies</a>`;
   }catch(err){m.textContent="Couldn't send it: "+((err&&err.message)||err)}
@@ -4805,7 +4805,7 @@ function reindex(){
   partMap.clear();
   SKUS.forEach(s=>{
     const bits=[s.id,s.id+'-blk',s.id+'-xxx',s.name||'',s.specs||'',s.rng||'',s.mk||'',FAMS[s.fam]||s.fam];
-    variantsOf(s).forEach(v=>{if(v.label)bits.push(v.label);v.parts.forEach(([pn,k,n])=>{bits.push(pn,k,n||'');addPart(pn,k,n,s.id);});});
+    variantsOf(s).forEach(v=>{if(v.label)bits.push(v.label);v.parts.forEach(([pn,k,n])=>{bits.push(pn,k,n||'');if(!s.removed)addPart(pn,k,n,s.id);});});
     (s.notes||[]).forEach(n=>bits.push(n));
     s.hay=bits.join(' ').toLowerCase();s.hayN=norm(s.hay);
   });
@@ -4816,7 +4816,7 @@ const tokens=q=>q.trim().toLowerCase().split(/\s+/).filter(Boolean);
 const hit=(o,ts)=>ts.every(t=>o.hay.includes(t)||(norm(t).length>1&&o.hayN.includes(norm(t))));
 function search(q,fam,rev){
   const ts=tokens(q);
-  const skus=SKUS.filter(s=>(fam==='all'||s.fam===fam)&&(!rev||(s.review&&s.review.length))&&hit(s,ts));
+  const skus=SKUS.filter(s=>(state.rem?!!s.removed:!s.removed)&&(fam==='all'||s.fam===fam)&&(!rev||(s.review&&s.review.length))&&hit(s,ts));
   const wantParts=ts.length>0&&ts.some(t=>/\d/.test(t))&&norm(q).length>=3;
   const parts=wantParts?[...partMap.values()].filter(p=>hit(p,ts)):[];
   return{skus,parts};
@@ -4825,14 +4825,17 @@ function search(q,fam,rev){
 const $=id=>R.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const lb=s=>/lb/.test(s)?s:s+' lb';
-const state={q:'',fam:'all',rev:false};
-let heroMap={},ovMap={},pkMap={},customDocs={};
+const state={q:'',fam:'all',rev:false,rem:false};
+let heroMap={},ovMap={},pkMap={},customDocs={},removedMap={};
+/* same item number = same item: compares letters and digits only, so E5-P01 and e5 p01 match */
+function canEdSafe(){try{return canEd();}catch(e){return false;}}
+const dupOf=(id,except)=>{const n=norm(id);return n?SKUS.find(x=>x.slug!==except&&norm(x.id)===n):null;};
 const FILTERS=[['all','All'],['h5cfg','H5 configurations'],['h5comp','H5 components'],['rdw','Redwood']];
 let reviewCount=0;
 
 function renderFilters(){
   $('filters').innerHTML=FILTERS.map(([k,l])=>`<button type="button" class="f" data-fam="${esc(k)}" aria-pressed="${state.fam===k}">${esc(l)}</button>`).join('')
-    +`<button type="button" class="f rev" data-rev="1" aria-pressed="${state.rev}">Needs review (${reviewCount})</button><span class="count" id="count" aria-live="polite"></span>`;
+    +`<button type="button" class="f rev" data-rev="1" aria-pressed="${state.rev}">Needs review (${reviewCount})</button>${(()=>{const n=SKUS.filter(x=>x.removed).length;return canEdSafe()&&(n||state.rem)?`<button type="button" class="f rev" data-remf="1" aria-pressed="${state.rem}">Removed (${n})</button>`:'';})()}<span class="count" id="count" aria-live="polite"></span>`;
 }
 function variant(v,s){
   const chips=v.parts.map(([pn,k,n])=>`<button type="button" class="chip" data-q="${esc(pkey(pn))}" title="Find every SKU that uses ${esc(pn)}"><span class="k k-${k}">${k}</span><span class="mono">${esc(pn)}</span>${n?`<span class="n">${esc(n)}</span>`:''}</button>`).join('');
@@ -4874,10 +4877,10 @@ function render(){
     pe.innerHTML=`<h2>Part lookup</h2>${show.map(partRow).join('')}${parts.length>show.length?`<p class="more">${parts.length-show.length} more part numbers match. Type more digits to narrow it down.</p>`:''}`;
   }else{pe.hidden=true;pe.innerHTML='';}
   $('out').innerHTML=skus.length?skus.map(card).join(''):`<div class="empty">No SKU matches that. Try fewer words, or just the digits of a part number, like 718471.</div>`;
-  $('count').textContent=`${skus.length} of ${SKUS.length} SKUs`;
+  $('count').textContent=state.rem?`${skus.length} removed`:`${skus.length} of ${SKUS.filter(x=>!x.removed).length} SKUs`;
   $('clear').hidden=!state.q;
 }
-function setQ(v){state.q=v;$('q').value=v;state.fam='all';state.rev=false;renderFilters();render();if(inDetail){listScroll=0;go('#all');}else window.scrollTo({top:0});}
+function setQ(v){state.q=v;$('q').value=v;state.fam='all';state.rev=false;state.rem=false;renderFilters();render();if(inDetail){listScroll=0;go('#all');}else window.scrollTo({top:0});}
 renderFilters();
 $('q').addEventListener('input',e=>{state.q=e.target.value;render();});
 $('clear').addEventListener('click',()=>{setQ('');$('q').focus();});
@@ -4885,6 +4888,7 @@ R.addEventListener('click',e=>{
   const c=e.target.closest('[data-q]');if(c){setQ(c.getAttribute('data-q'));return;}
   const f=e.target.closest('[data-fam]');if(f){state.fam=f.getAttribute('data-fam');renderFilters();render();return;}
   if(e.target.closest('[data-rev]')){state.rev=!state.rev;renderFilters();render();return;}
+  if(e.target.closest('[data-remf]')){state.rem=!state.rem;renderFilters();render();return;}
   const a=e.target.closest('article[data-open]');
   if(a&&!e.target.closest('button,a'))go('#item-'+a.getAttribute('data-open'));
 });
@@ -5011,6 +5015,7 @@ function itemHTML(s){
 <header class="dh"><h2><span class="mono">${esc(s.id)}</span>${s.name?`<span class="nm">${esc(s.name)}</span>`:''}</h2><div class="tags"><span class="tag">${esc(FAMS[s.fam]||s.fam)}</span>${s.mk?`<span class="tag mk">${esc(s.mk)}</span>`:''}${s.qty!=null?`<span class="tag">Est qty ${s.qty}</span>`:''}</div></header>
 ${s.specs?`<p class="spec">${esc(s.specs)}</p>`:''}
 ${(s.review||[]).map(n=>`<p class="check"><b>Check</b>${esc(n)}</p>`).join('')}
+${s.removed?'<p class="check"><b>Removed</b>This item is hidden from the list and search. An editor can restore it under Manage item.</p>':''}
 ${HDR}
 <section class="ds"><h3>Item image</h3><div id="dHero"></div></section>
 <section class="ds"><h3>Monitor sizes and weight ranges</h3><div class="tiles"><div class="tile"><span>Monitor sizes</span><b>${mon?esc(mon):'—'}</b></div><div class="tile"><span>Weight range</span><b>${wr?esc(wr):'—'}</b></div></div>${wr||mon?'':`<p class="note">${na}</p>`}</section>
@@ -5020,7 +5025,7 @@ ${HDR}
 <section class="ds"><h3>Ti:Hi results</h3><h4>Calculated</h4><div id="dCalc"></div><h4>Pallets in a container</h4><div id="dCont"></div><h4>Tested results</h4><div id="dTihi"></div></section>
 <section class="ds"><h3>Testing requirements</h3><div id="dTest"></div></section>
 <section class="ds"><h3>Test report</h3><div id="dReport"></div></section>
-${s.custom?'<section class="ds"><h3>Manage item</h3><div id="dMeta"></div></section>':''}
+<section class="ds"><h3>Manage item</h3><div id="dMeta"></div></section>
 </div>`;
 }
 function partHTML(p){
@@ -5162,13 +5167,19 @@ function paintMats(force){
     return`<div class="mv" data-mv="${i}">${head}${matTable(v.parts)}<div class="btns"><button type="button" class="btn" data-mat-save="${i}">Save materials</button>${v.pedited?`<button type="button" class="btn alt" data-mat-reset="${i}">Reset</button>`:''}</div></div>`;
   }).join('');
 }
+const remBtn=s=>s.removed?'<button id="mRestore" class="btn" type="button">Restore item</button>':'<button id="mRemove" class="btn danger" type="button">Remove item</button>';
 function paintMeta(force){
-  const el=$('dMeta'),s=curItem();if(!el||!s||!s.custom)return;
+  const el=$('dMeta'),s=curItem();if(!el||!s)return;
+  el.closest('section').hidden=!canEd();
+  if(!s.custom){
+    if(!editable()){el.innerHTML='<p class="none">Switch to Edit to remove this item.</p>';return;}
+    el.innerHTML=`<div class="btns">${remBtn(s)}</div><p class="note">Removing hides the item from the list, search and Used in. Its saved info stays, and an editor can bring it back from the Removed filter.</p>`;return;
+  }
   if(!editable()){el.innerHTML=canEd()?'<p class="none">Switch to Edit to change or delete this item.</p>':'<p class="none">Only editors can change this item.</p>';return;}
   if(!force&&(busy(el)||el.dataset.done))return;
   el.dataset.done='1';
   const o=(arr,cur)=>arr.map(a=>{const v=Array.isArray(a)?a[0]:a,l=Array.isArray(a)?a[1]:a;return`<option value="${esc(v)}"${v===cur?' selected':''}>${esc(l||'Not set')}</option>`;}).join('');
-  el.innerHTML=`<div class="tg"><div><label for="mName">Name</label><input id="mName" type="text" value="${esc(s.name||'')}"></div><div><label for="mFam">Family</label><select id="mFam">${o(FAMOPT,s.fam)}<option value="__new">+ New family…</option></select></div><div id="mFamNewW" hidden><label for="mFamNew">New family name</label><input id="mFamNew" type="text" placeholder="e.g. Cart accessories"></div><div><label for="mMk">Make or buy</label><select id="mMk">${o(MKS,s.mk||'')}</select></div><div><label for="mQty">Est qty</label><input id="mQty" type="number" min="0" step="1" value="${s.qty!=null?esc(s.qty):''}"></div><div class="wide"><label for="mSpec">Description</label><input id="mSpec" type="text" value="${esc(s.specs||'')}"></div><div><label for="mWr">Weight range</label><input id="mWr" type="text" value="${esc(s.wr||'')}" placeholder="e.g. 0-25 lb each"></div><div><label for="mMon">Monitor sizes</label><input id="mMon" type="text" value="${esc(s.mon||'')}" placeholder='e.g. 24", 27"'></div></div><div class="btns"><button id="mSave" class="btn" type="button">Save details</button><button id="mDel" class="btn danger" type="button">Delete item</button></div><p class="note">This item was created here, so it can be edited and deleted. Deleting also removes its test info. Uploaded files stay in storage.</p>`;
+  el.innerHTML=`<div class="tg"><div><label for="mName">Name</label><input id="mName" type="text" value="${esc(s.name||'')}"></div><div><label for="mFam">Family</label><select id="mFam">${o(FAMOPT,s.fam)}<option value="__new">+ New family…</option></select></div><div id="mFamNewW" hidden><label for="mFamNew">New family name</label><input id="mFamNew" type="text" placeholder="e.g. Cart accessories"></div><div><label for="mMk">Make or buy</label><select id="mMk">${o(MKS,s.mk||'')}</select></div><div><label for="mQty">Est qty</label><input id="mQty" type="number" min="0" step="1" value="${s.qty!=null?esc(s.qty):''}"></div><div class="wide"><label for="mSpec">Description</label><input id="mSpec" type="text" value="${esc(s.specs||'')}"></div><div><label for="mWr">Weight range</label><input id="mWr" type="text" value="${esc(s.wr||'')}" placeholder="e.g. 0-25 lb each"></div><div><label for="mMon">Monitor sizes</label><input id="mMon" type="text" value="${esc(s.mon||'')}" placeholder='e.g. 24", 27"'></div></div><div class="btns"><button id="mSave" class="btn" type="button">Save details</button>${remBtn(s)}<button id="mDel" class="btn danger" type="button">Delete permanently</button></div><p class="note">This item was created here, so it can be edited and deleted. Deleting also removes its test info. Uploaded files stay in storage.</p>`;
 }
 function pkgBlock(){
   return`<div class="pkg" data-pkg><div class="tg"><div class="wide"><label>Package name (optional, for items with more than one package)</label><input class="pLabel" type="text"></div><div><label>Length (in)</label><input class="pL" type="text" inputmode="decimal"></div><div><label>Width (in)</label><input class="pW" type="text" inputmode="decimal"></div><div><label>Height (in)</label><input class="pH" type="text" inputmode="decimal"></div><div><label>Weight (lb)</label><input class="pWt" type="text" inputmode="decimal"></div></div>${matTable([['','Box','']])}<div class="btns"><button type="button" class="btn danger" data-pkg-rm>Remove package</button></div></div>`;
@@ -5183,6 +5194,7 @@ function newHTML(){
 const rngOf=c=>[c.wr?'Weight range '+c.wr:'',c.mon||''].filter(Boolean).join(' · ');
 function rebuildSkus(){
   SKUS=BASE.concat(Object.entries(customDocs).map(([slug,c])=>({...c,slug,custom:true,rng:rngOf(c),v:(c.v&&c.v.length)?c.v:[{parts:[]}]})));
+  SKUS.forEach(s=>{s.removed=!!removedMap[s.slug];});
 }
 function paintDyn(force){
   paintHint();paintHero(force);paintTest(force);paintFiles(force);paintImages(force);paintSizes(force);paintCalc();paintCont(force);paintMats(force);paintTihi(force);paintMeta(force);markArmed();
@@ -5274,6 +5286,7 @@ dv.addEventListener('click',async e=>{
       v.push({label:box.querySelector('.pLabel').value.trim(),parts:readRows(box),od:any?dims.join(' x '):'',ship:wt});
     }
     const base=slugOf(id);if(!base){msg('Use letters or numbers in the SKU.');return;}
+    {const d=dupOf(id);if(d){msg(`${d.id} already exists${d.removed?' (removed; restore it from the Removed filter)':''}. Use a different item number, or open the existing item.`);return;}}
     let slug=base,n=2;while(SKUS.some(x=>x.slug===slug)||customDocs[slug])slug=base+'-'+n++;
     const fam=await famPick('n');if(!fam)return;
     const custom={id,fam,name:$('nName').value.trim(),mk:$('nMk').value,specs:$('nSpec').value.trim(),wr:$('nWr').value.trim(),mon:$('nMon').value.trim(),qty:num($('nQty').value),v};
@@ -5287,8 +5300,20 @@ dv.addEventListener('click',async e=>{
     await save({custom:{name:$('mName').value.trim(),fam,mk:$('mMk').value,specs:$('mSpec').value.trim(),wr:$('mWr').value.trim(),mon:$('mMon').value.trim(),qty:q===''?null:num(q)}});
     return;
   }
+  if(t.id==='mRemove'){
+    if(!t.dataset.armed){t.dataset.armed='1';t.textContent='Confirm remove';setTimeout(()=>{if(t.isConnected){delete t.dataset.armed;t.textContent='Remove item';}},4000);return;}
+    const slug=cur.slug;await save({removed:true});
+    removedMap[slug]=1;rebuildSkus();reindex();renderFilters();render();go('#all');return;
+  }
+  if(t.id==='mRestore'){
+    const slug=cur.slug,s=SKUS.find(x=>x.slug===slug),d=s&&dupOf(s.id,slug);
+    if(d&&!d.removed){msg(`${d.id} is already in the list, so this one can't come back with the same item number.`);return;}
+    await save({removed:null});delete removedMap[slug];rebuildSkus();reindex();renderFilters();render();
+    if(!SKUS.some(x=>x.removed)){state.rem=false;renderFilters();render();}
+    route();msg('Restored.');return;
+  }
   if(t.id==='mDel'){
-    if(!t.dataset.armed){t.dataset.armed='1';t.textContent='Confirm delete';setTimeout(()=>{if(t.isConnected){delete t.dataset.armed;t.textContent='Delete item';}},4000);return;}
+    if(!t.dataset.armed){t.dataset.armed='1';t.textContent='Confirm delete';setTimeout(()=>{if(t.isConnected){delete t.dataset.armed;t.textContent='Delete permanently';}},4000);return;}
     const slug=cur.slug;
     try{await cap.db.doc('items/'+slug).delete();}catch(err){msg('Could not delete: '+((err&&err.message)||'try again'));return;}
     delete customDocs[slug];rebuildSkus();reindex();render();go('#all');return;
@@ -5468,26 +5493,28 @@ function setDeck(d){
   slugBase();reviewCount=BASE.filter(s=>s.review&&s.review.length).length;
   rebuildSkus();reindex();renderFilters();render();
 }
+let ready=Promise.resolve();
 async function start(){
-  started=true;
+  started=true;let isReady;ready=new Promise(r=>{isReady=r;});
   cap.db=DB;cap.assets=ASSETS;cap.canEdit=canBoxTools();cap.ready=true;
   $("newItem").hidden=!canEd();
   status("Loading packaging data…");
   let deck=null;
-  try{deck=await readDoc("meta","deck");}catch(e){status("Couldn't load the packaging data: "+(e.message||e));return;}
+  try{deck=await readDoc("meta","deck");}catch(e){status("Couldn't load the packaging data: "+(e.message||e));isReady();return;}
   if(!started)return;
   status(deck?"":"The packaging deck data hasn't been loaded into the database yet.");
   await loadFams();
   setDeck(deck);
   colUnsub=DB.collection("items").onSnapshot(snap=>{
-    const m={},o={},k={},c={};
-    snap.docs.forEach(d=>{const x=d.data()||{},hr=x.hero;if(hr&&hr.id)m[d.id]=hr.id;if(x.sz)o[d.id]=x.sz;if(x.pk)k[d.id]=x.pk;if(x.custom)c[d.id]=x.custom;});
-    if(JSON.stringify([m,o,k,c])===JSON.stringify([heroMap,ovMap,pkMap,customDocs]))return;
-    heroMap=m;ovMap=o;pkMap=k;customDocs=c;rebuildSkus();reindex();render();
+    const m={},o={},k={},c={},rm={};
+    snap.docs.forEach(d=>{const x=d.data()||{},hr=x.hero;if(hr&&hr.id)m[d.id]=hr.id;if(x.sz)o[d.id]=x.sz;if(x.pk)k[d.id]=x.pk;if(x.custom)c[d.id]=x.custom;if(x.removed)rm[d.id]=1;});
+    isReady();
+    if(JSON.stringify([m,o,k,c,rm])===JSON.stringify([heroMap,ovMap,pkMap,customDocs,removedMap]))return;
+    heroMap=m;ovMap=o;pkMap=k;customDocs=c;removedMap=rm;rebuildSkus();reindex();renderFilters();render();
     if(!visible())return;
     if(!inDetail&&/^#(item|part)-/.test(ph()))route();
     else if(inDetail&&cur.col==='items'&&!SKUS.some(x=>x.slug===cur.slug))route();
-  },()=>{});
+  },()=>isReady());
   if(ph()==='#new'&&canEd())editMode=true;
   paintImport();
   if(visible())route();
@@ -5517,7 +5544,9 @@ async function famPick(p){
 async function createFromRedwood(o){
   if(!started)await start();
   if(!canEd())throw new Error("Only Packaging engineers and Admins can add items.");
+  await ready;
   const base=slugOf(o.id);if(!base)throw new Error("Use letters or numbers in the item number.");
+  {const d=dupOf(o.id);if(d)throw new Error(`${d.id} already exists in Packaging strategies${d.removed?" (removed; restore it there)":""}. Use a different item number.`);}
   let slug=base,n=2;const taken=async k=>SKUS.some(x=>x.slug===k)||!!customDocs[k]||!!(await readDoc("items",k));
   while(await taken(slug))slug=base+"-"+n++;
   const custom={id:o.id,fam:o.fam||"rdw",name:o.name||"",mk:"",specs:o.specs||"",wr:"",mon:"",qty:o.qty!=null?o.qty:null,
@@ -5590,7 +5619,7 @@ function reset(){
   started=false;if(colUnsub){colUnsub();colUnsub=null;}
   closeDetail();docSubs.clear();colSubs.clear();signed.clear();
   Object.assign(cap,{db:null,assets:null,canEdit:false,ready:false});editMode=false;
-  heroMap={};ovMap={};pkMap={};customDocs={};setFams(null);setDeck(null);status("");$("newItem").hidden=true;$("pkImp").hidden=true;
+  heroMap={};ovMap={};pkMap={};customDocs={};removedMap={};state.rem=false;setFams(null);setDeck(null);status("");$("newItem").hidden=true;$("pkImp").hidden=true;
 }
 function show(){
   if(!wasVisible){trail.length=0;trail.push(ph()||'#all');}
