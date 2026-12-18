@@ -744,7 +744,10 @@ const EXAMPLE={
   loadMode:"pallet",floorGap:0,fillSplit:"even",
   truck:"53",tL:630,tW:98.5,tH:108,tMax:45000,dbl:false
 };
-let state=JSON.parse(JSON.stringify(EXAMPLE));
+// Every visit starts blank, like New shipment. Load example data brings back EXAMPLE.
+const blankState=()=>({...JSON.parse(JSON.stringify(EXAMPLE)),packages:[{name:"",L:0,W:0,H:0,wt:0,qty:null,pallet:"auto"}]});
+const isBlankShp=()=>!state.packages.some(p=>p.name||num(p.L)||num(p.W)||num(p.H)||num(p.wt)||!isFill(p));
+let state=blankState();
 let palSeq=1;
 const $=id=>document.getElementById(id);
 const num=(v,d=0)=>{const n=parseFloat(v);return isFinite(n)?n:d};
@@ -2002,12 +2005,12 @@ $("resetBtn").addEventListener("click",()=>{state=JSON.parse(JSON.stringify(EXAM
    when what's on screen has unsaved changes. */
 let newShpArm=null;
 $("newShpBtn").addEventListener("click",()=>{
-  const b=$("newShpBtn"),dirty=SHPCUR?shpSnap()!==SHPCUR.snap:shpSnap()!==JSON.stringify(EXAMPLE)&&state.packages.some(p=>p.name||num(p.L)||num(p.W)||num(p.H)||num(p.wt)||!isFill(p));
+  const b=$("newShpBtn"),dirty=SHPCUR?shpSnap()!==SHPCUR.snap:shpSnap()!==JSON.stringify(EXAMPLE)&&!isBlankShp();
   if(dirty&&!newShpArm){b.textContent="Confirm new shipment";
     newShpArm=setTimeout(()=>{newShpArm=null;b.textContent="New shipment"},5000);
     shpMsg(`${SHPCUR?SHPCUR.name:"The shipment on screen"} has unsaved changes. Click Confirm new shipment to clear it, or save it first.`);return}
   clearTimeout(newShpArm);newShpArm=null;b.textContent="New shipment";
-  state=JSON.parse(JSON.stringify(EXAMPLE));state.packages=[{name:"",L:0,W:0,H:0,wt:0,qty:null,pallet:"auto"}];
+  state=blankState();
   palSeq=1;SHPCUR=null;shpArm=null;$("shpName").value="";init();shpRender();
   shpMsg("Started a new shipment. Nothing is saved until you click Save shipment.");
   const f=$("pk-name-0");if(f)f.focus();
@@ -2065,7 +2068,7 @@ function shpApply(saved){
 }
 $("shpOpen").addEventListener("click",async()=>{
   const id=$("shpSel").value;if(!id||!sb)return;
-  const dirty=SHPCUR?shpSnap()!==SHPCUR.snap:shpSnap()!==JSON.stringify(EXAMPLE);
+  const dirty=SHPCUR?shpSnap()!==SHPCUR.snap:shpSnap()!==JSON.stringify(EXAMPLE)&&!isBlankShp();
   if(dirty&&(!SHPCUR||SHPCUR.id!==id)&&$("shpOpen").dataset.arm!==id){
     $("shpOpen").dataset.arm=id;$("shpOpen").textContent="Open anyway";
     shpMsg(`${SHPCUR?SHPCUR.name:"The shipment on screen"} has unsaved changes. Save it first, or click Open anyway to replace it.`);return}
