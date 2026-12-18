@@ -257,6 +257,7 @@ th.opt{text-align:right}
   </div>
   <div class="hdr-actions"><div class="tabs" id="unitTabs" role="group" aria-label="Units for entering sizes and weights">
       <button type="button" data-u="imperial" aria-pressed="true">Inches · lb</button><button type="button" data-u="metric" aria-pressed="false">Metric · mm · kg</button></div>
+    <button id="newShpBtn" type="button" title="Clear every field and start a blank shipment">New shipment</button>
     <button id="resetBtn" type="button">Load example data</button>
     <button id="pdfPrint" type="button">Print report</button>
     <button id="pdfBtn" class="primary" type="button">Download PDF report</button></div>
@@ -268,7 +269,9 @@ th.opt{text-align:right}
   <div class="col">
     <section class="panel" aria-labelledby="shpH" id="shpPanel">
       <div class="panel-head"><div><div class="step">Optional</div><h2 id="shpH">Saved shipments</h2></div>
-        <span id="shpCur" class="hint" role="status"></span></div>
+        <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span id="shpCur" class="hint" role="status"></span>
+        <button id="shpToggle" type="button" aria-expanded="true" aria-controls="shpBody">Minimize</button></span></div>
+      <div id="shpBody" class="col" style="gap:12px">
       <div class="lib-row">
         <label for="shpSel">Open a saved shipment<select id="shpSel" disabled><option value="">Sign in to see saved shipments</option></select></label>
         <button id="shpOpen" type="button" disabled>Open</button>
@@ -279,6 +282,7 @@ th.opt{text-align:right}
       </div>
       <details id="shpManage" hidden><summary>Manage saved shipments</summary><div id="shpList" class="col"></div></details>
       <p id="shpMsg" class="hint">Only saved when you click Save shipment. Saved shipments are shared with everyone in your company, so a colleague can open and finish one.</p>
+      </div>
     </section>
     <section class="panel" aria-labelledby="pkgH">
       <div class="panel-head"><div><div class="step">Step 1</div><h2 id="pkgH">Items</h2></div></div>
@@ -1086,10 +1090,10 @@ function renderPkgs(){
        <input id="pk-name-${i}" data-f="name" list="libNames" autocomplete="off" value="${esc(p.name)}" aria-label="Item ${i+1} name">
        <button type="button" class="save" data-save="${i}"${LIBDB?"":" disabled"} title="Save this package's size and weight">Save</button></div>
      <div class="row r4">
-       <label for="pk-L-${i}">L ${uL()}<input id="pk-L-${i}" data-f="L" type="number" min="0" step="any" value="${vL(p.L)}"></label>
-       <label for="pk-W-${i}">W ${uL()}<input id="pk-W-${i}" data-f="W" type="number" min="0" step="any" value="${vL(p.W)}"></label>
-       <label for="pk-H-${i}">H ${uL()}<input id="pk-H-${i}" data-f="H" type="number" min="0" step="any" value="${vL(p.H)}"></label>
-       <label for="pk-wt-${i}">Wt ${uW()}<input id="pk-wt-${i}" data-f="wt" type="number" min="0" step="any" value="${vW(p.wt)}"></label>
+       <label for="pk-L-${i}">L ${uL()}<input id="pk-L-${i}" data-f="L" type="number" min="0" step="any" value="${p.L?vL(p.L):""}"></label>
+       <label for="pk-W-${i}">W ${uL()}<input id="pk-W-${i}" data-f="W" type="number" min="0" step="any" value="${p.W?vL(p.W):""}"></label>
+       <label for="pk-H-${i}">H ${uL()}<input id="pk-H-${i}" data-f="H" type="number" min="0" step="any" value="${p.H?vL(p.H):""}"></label>
+       <label for="pk-wt-${i}">Wt ${uW()}<input id="pk-wt-${i}" data-f="wt" type="number" min="0" step="any" value="${p.wt?vW(p.wt):""}"></label>
      </div>
      <div class="row r2">
        <label for="pk-qty-${i}">Quantity to ship<input id="pk-qty-${i}" data-f="qty" type="number" min="0" step="1" placeholder="Blank = fill" value="${isFill(p)?"":p.qty}"></label>
@@ -1227,6 +1231,8 @@ function renderResults(){
   const asked=state.packages.reduce((a,p)=>a+(isFill(p)?0:Math.max(0,Math.floor(num(p.qty))||0)),0);
   if(asked>MAX_TOTAL_QTY){LAST=null;$("fillBox").hidden=true;
     $("results").innerHTML=`<div class="alert">That's ${fmt(asked)} cartons in all. The builder plans up to ${fmt(MAX_TOTAL_QTY)} at a time. Lower the quantities and it will update.</div>`;return}
+  if(!state.packages.some(p=>num(p.L)>0&&num(p.W)>0&&num(p.H)>0)){LAST=null;$("fillBox").hidden=true;
+    $("results").innerHTML=`<section class="panel"><div class="panel-head"><h2>Load plan</h2></div><p class="hint">Enter each item's name, length, width, height, weight and quantity to ship. The pallets and load plan show up here as soon as an item has a size.</p></section>`;return}
   const Q=resolveQtys();$("fillBox").hidden=!Q.fill;
   if(state.loadMode==="floor"){renderFloor(Q);return}
   const R=plan(Q.pkgs); const TL=loadTruck(R.built); LAST={R,TL,Q,mode:"pallet"};
@@ -1992,6 +1998,25 @@ $("mixPallet").addEventListener("change",e=>{state.mixPallet=e.target.value;rere
 $("truckPreset").addEventListener("change",e=>{state.truck=e.target.value;const t=TRUCKS[e.target.value];
   if(t){state.tL=t.L;state.tW=t.W;state.tH=t.H;state.tMax=t.max;syncGlobals()}rerender()});
 $("resetBtn").addEventListener("click",()=>{state=JSON.parse(JSON.stringify(EXAMPLE));palSeq=1;SHPCUR=null;$("shpName").value="";init()});
+/* New shipment: blank item fields, default pallet/truck settings, nothing open. Asks for a second click
+   when what's on screen has unsaved changes. */
+let newShpArm=null;
+$("newShpBtn").addEventListener("click",()=>{
+  const b=$("newShpBtn"),dirty=SHPCUR?shpSnap()!==SHPCUR.snap:shpSnap()!==JSON.stringify(EXAMPLE)&&state.packages.some(p=>p.name||num(p.L)||num(p.W)||num(p.H)||num(p.wt)||!isFill(p));
+  if(dirty&&!newShpArm){b.textContent="Confirm new shipment";
+    newShpArm=setTimeout(()=>{newShpArm=null;b.textContent="New shipment"},5000);
+    shpMsg(`${SHPCUR?SHPCUR.name:"The shipment on screen"} has unsaved changes. Click Confirm new shipment to clear it, or save it first.`);return}
+  clearTimeout(newShpArm);newShpArm=null;b.textContent="New shipment";
+  state=JSON.parse(JSON.stringify(EXAMPLE));state.packages=[{name:"",L:0,W:0,H:0,wt:0,qty:null,pallet:"auto"}];
+  palSeq=1;SHPCUR=null;shpArm=null;$("shpName").value="";init();shpRender();
+  shpMsg("Started a new shipment. Nothing is saved until you click Save shipment.");
+  const f=$("pk-name-0");if(f)f.focus();
+});
+const SHP_MIN_KEY="tihi.shpMin";
+function shpSetMin(m){$("shpBody").hidden=m;$("shpToggle").textContent=m?"Show":"Minimize";$("shpToggle").setAttribute("aria-expanded",String(!m));
+  try{m?localStorage.setItem(SHP_MIN_KEY,"1"):localStorage.removeItem(SHP_MIN_KEY)}catch(e){}}
+$("shpToggle").addEventListener("click",()=>shpSetMin(!$("shpBody").hidden));
+try{if(localStorage.getItem(SHP_MIN_KEY)==="1")shpSetMin(true)}catch(e){}
 /* ---------- SAVED SHIPMENTS ----------
    Opt-in: nothing is stored until the operator clicks Save shipment. Each row (table saved_shipments)
    keeps a copy of `state` (always inches/pounds) under a name, shared by the company. Anyone can save
