@@ -4891,7 +4891,7 @@ function variantsOf(s){
 }
 function card(s){
   const fl=s.review||[];
-  const suf=s.fam==='h5cfg'&&/^E5-/.test(s.id)?'<span class="suf">-XXX</span>':'';
+  const suf=s.fam==='h5cfg'&&/^E5-/.test(s.id)&&!/-xxx$/i.test(s.id)?'<span class="suf">-XXX</span>':'';
   return`<article class="card${fl.length?' flagged':''}" data-open="${esc(s.slug)}"><header>${heroMap[s.slug]?`<img class="th" data-blob-src="${esc(heroMap[s.slug])}" alt="" loading="lazy">`:''}<h3><a class="idl" href="#pkg/item-${esc(s.slug)}"><span class="mono id">${esc(s.id)}${suf}</span></a>${s.name?`<span class="nm">${esc(s.name)}</span>`:''}</h3><div class="tags"><span class="tag">${esc(FAMS[s.fam]||s.fam)}</span>${s.mk?`<span class="tag mk">${esc(s.mk)}</span>`:''}${s.qty!=null?`<span class="tag">Est qty ${s.qty}</span>`:''}<a class="open" href="#pkg/item-${esc(s.slug)}">Open page →</a></div></header>`
     +(s.specs?`<p class="spec">${esc(s.specs)}</p>`:'')+(s.rng?`<p class="rng">${esc(s.rng)}</p>`:'')
     +variantsOf(s).map(v=>variant(v,s)).join('')
