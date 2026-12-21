@@ -4797,7 +4797,7 @@ a[data-blob-href]:not([href]){cursor:progress}
 </style><div id="listView">
 <header class="top">
   <div class="wrap">
-    <div class="title"><h1>Packaging strategies</h1><p>H5 and Redwood · box, tray, pad, insert, size, weight</p><button type="button" id="newItem" class="f newb" hidden>+ New item</button></div>
+    <div class="title"><h1>Packaging strategies</h1><p>E5 and Redwood · box, tray, pad, insert, size, weight</p><button type="button" id="newItem" class="f newb" hidden>+ New item</button></div>
     <div id="pkImp" class="filters" hidden><button type="button" id="pkImpBtn" class="f newb">Import handoff data (data.zip)</button><input id="pkImpFile" type="file" accept=".zip,application/zip" hidden><span class="count" id="pkImpMsg" role="status" aria-live="polite"></span></div>
     <div class="sbox">
       <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search a SKU or part number, e.g. E5-P02D or 718471" aria-label="Search SKU or part number">
@@ -4823,7 +4823,7 @@ let BASE=[],SKUS=[];
 /* How each packaging part is ordered, from the Trays / Boxes / Inserts tables */
 let HOW={'718470':'Hat, Lumi','718477':'Finished goods','718410':'Finished goods','718420':'Finished goods','718464':'Hat, Lumi','718474':'Hat, Lumi','718472':'Hat, Lumi','718638':'Finished goods (dual bar)','718471':'Domestic','718478':'Finished goods','718411':'Finished goods','718421':'Finished goods','718476':'Domestic','718475':'Domestic','718473':'Domestic','718640':'Domestic','716302':'Domestic, Uline, existing stock','718428':'Finished goods','718523':'Domestic, box for dual extension arms','718685':'Do not use','718734':'Domestic','718735':'Domestic','718736':'Domestic','718737':'Domestic','718738':'Domestic','718868':'Domestic','718869':'Domestic','718870':'Domestic','718486':'Finished goods (bulk)','718319':'Finished goods (bulk)','718314':'Finished goods (bulk)','718215':'Finished goods (bulk)','718292':'Finished goods (bulk)','718279':'Finished goods (bulk)','718213':'Finished goods (bulk)','718534':'Finished goods (bulk)'};
 let EXTRA_PARTS=[];
-const FAMS={h5cfg:'H5 configuration',h5comp:'H5 component',rdw:'Redwood'};
+const FAMS={h5cfg:'E5 configuration',h5comp:'E5 component',rdw:'Redwood'};
 const slugOf=id=>id.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 function slugBase(){const seen=new Set();BASE.forEach(s=>{let b=slugOf(s.id),k=b,n=2;while(seen.has(k))k=b+'-'+n++;seen.add(k);s.slug=k;});}
 
@@ -4862,11 +4862,11 @@ const $=id=>R.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const lb=s=>/lb/.test(s)?s:s+' lb';
 const state={q:'',fam:'all',rev:false,rem:false};
-let heroMap={},ovMap={},pkMap={},customDocs={},removedMap={};
+let heroMap={},ovMap={},pkMap={},customDocs={},removedMap={},infoMap={};
 /* same item number = same item: compares letters and digits only, so E5-P01 and e5 p01 match */
 function canEdSafe(){try{return canEd();}catch(e){return false;}}
 const dupOf=(id,except)=>{const n=norm(id);return n?SKUS.find(x=>x.slug!==except&&norm(x.id)===n):null;};
-const FILTERS=[['all','All'],['h5cfg','H5 configurations'],['h5comp','H5 components'],['rdw','Redwood']];
+const FILTERS=[['all','All'],['h5cfg','E5 configurations'],['h5comp','E5 components'],['rdw','Redwood']];
 let reviewCount=0;
 
 function renderFilters(){
@@ -5188,7 +5188,7 @@ function paintSizes(force){
 /* ---------- new items and editable materials ---------- */
 const KINDS5=['Box','Tray','Pad','Insert','Other'];
 const MKS=['','Make','Purchase','Purchase / make','Bulk purchase'];
-const FAMOPT=[['h5cfg','H5 configuration'],['h5comp','H5 component'],['rdw','Redwood']];
+const FAMOPT=[['h5cfg','E5 configuration'],['h5comp','E5 component'],['rdw','Redwood']];
 const matRow=(k='Box',pn='',n='')=>`<tr class="mrow"><td><select class="mk" aria-label="Type">${KINDS5.map(x=>`<option${x===k?' selected':''}>${x}</option>`).join('')}</select></td><td><input class="mp" type="text" aria-label="Part number" value="${esc(pn)}" placeholder="e.g. PP718471"></td><td><input class="mn" type="text" aria-label="Note" value="${esc(n||'')}" placeholder="optional"></td><td><button type="button" class="x" data-mat-rm aria-label="Remove material">×</button></td></tr>`;
 const readRows=el=>[...el.querySelectorAll('tr.mrow')].map(tr=>[tr.querySelector('.mp').value.trim(),tr.querySelector('.mk').value,tr.querySelector('.mn').value.trim()]).filter(r=>r[0]);
 const matTable=rows=>`<div class="tw"><table class="szt"><thead><tr><th>Type</th><th>Part number</th><th>Note</th><th></th></tr></thead><tbody>${rows.map(r=>matRow(r[1],r[0],r[2])).join('')}</tbody></table></div><button type="button" class="btn alt" data-mat-add>Add material</button>`;
@@ -5210,13 +5210,15 @@ function paintMeta(force){
   el.closest('section').hidden=!canEd();
   if(!s.custom){
     if(!editable()){el.innerHTML='<p class="none">Switch to Edit to remove this item.</p>';return;}
-    el.innerHTML=`<div class="btns">${remBtn(s)}</div><p class="note">Removing hides the item from the list, search and Used in. Its saved info stays, and an editor can bring it back from the Removed filter.</p>`;return;
+    if(!force&&(busy(el)||el.dataset.done))return;
+    el.dataset.done='1';
+    el.innerHTML=`<div class="tg"><div><label for="mId">Item number</label><input id="mId" type="text" value="${esc(s.id)}"></div><div><label for="mName">Name</label><input id="mName" type="text" value="${esc(s.name||'')}"></div><div class="wide"><label for="mSpec">Description</label><input id="mSpec" type="text" value="${esc(s.specs||'')}"></div></div><div class="btns"><button id="mSaveB" class="btn" type="button">Save details</button>${s.id0?'<button id="mResetB" class="btn alt" type="button">Reset to the slides</button>':''}${remBtn(s)}</div>${s.id0?`<p class="note">The slides list this item as ${esc(s.id0)}.</p>`:''}<p class="note">Removing hides the item from the list, search and Used in. Its saved info stays, and an editor can bring it back from the Removed filter.</p>`;return;
   }
   if(!editable()){el.innerHTML=canEd()?'<p class="none">Switch to Edit to change or delete this item.</p>':'<p class="none">Only editors can change this item.</p>';return;}
   if(!force&&(busy(el)||el.dataset.done))return;
   el.dataset.done='1';
   const o=(arr,cur)=>arr.map(a=>{const v=Array.isArray(a)?a[0]:a,l=Array.isArray(a)?a[1]:a;return`<option value="${esc(v)}"${v===cur?' selected':''}>${esc(l||'Not set')}</option>`;}).join('');
-  el.innerHTML=`<div class="tg"><div><label for="mName">Name</label><input id="mName" type="text" value="${esc(s.name||'')}"></div><div><label for="mFam">Family</label><select id="mFam">${o(FAMOPT,s.fam)}<option value="__new">+ New family…</option></select></div><div id="mFamNewW" hidden><label for="mFamNew">New family name</label><input id="mFamNew" type="text" placeholder="e.g. Cart accessories"></div><div><label for="mMk">Make or buy</label><select id="mMk">${o(MKS,s.mk||'')}</select></div><div><label for="mQty">Est qty</label><input id="mQty" type="number" min="0" step="1" value="${s.qty!=null?esc(s.qty):''}"></div><div class="wide"><label for="mSpec">Description</label><input id="mSpec" type="text" value="${esc(s.specs||'')}"></div><div><label for="mWr">Weight range</label><input id="mWr" type="text" value="${esc(s.wr||'')}" placeholder="e.g. 0-25 lb each"></div><div><label for="mMon">Monitor sizes</label><input id="mMon" type="text" value="${esc(s.mon||'')}" placeholder='e.g. 24", 27"'></div></div><div class="btns"><button id="mSave" class="btn" type="button">Save details</button>${remBtn(s)}<button id="mDel" class="btn danger" type="button">Delete permanently</button></div><p class="note">This item was created here, so it can be edited and deleted. Deleting also removes its test info. Uploaded files stay in storage.</p>`;
+  el.innerHTML=`<div class="tg"><div><label for="mId">Item number</label><input id="mId" type="text" value="${esc(s.id)}"></div><div><label for="mName">Name</label><input id="mName" type="text" value="${esc(s.name||'')}"></div><div><label for="mFam">Family</label><select id="mFam">${o(FAMOPT,s.fam)}<option value="__new">+ New family…</option></select></div><div id="mFamNewW" hidden><label for="mFamNew">New family name</label><input id="mFamNew" type="text" placeholder="e.g. Cart accessories"></div><div><label for="mMk">Make or buy</label><select id="mMk">${o(MKS,s.mk||'')}</select></div><div><label for="mQty">Est qty</label><input id="mQty" type="number" min="0" step="1" value="${s.qty!=null?esc(s.qty):''}"></div><div class="wide"><label for="mSpec">Description</label><input id="mSpec" type="text" value="${esc(s.specs||'')}"></div><div><label for="mWr">Weight range</label><input id="mWr" type="text" value="${esc(s.wr||'')}" placeholder="e.g. 0-25 lb each"></div><div><label for="mMon">Monitor sizes</label><input id="mMon" type="text" value="${esc(s.mon||'')}" placeholder='e.g. 24", 27"'></div></div><div class="btns"><button id="mSave" class="btn" type="button">Save details</button>${remBtn(s)}<button id="mDel" class="btn danger" type="button">Delete permanently</button></div><p class="note">This item was created here, so it can be edited and deleted. Deleting also removes its test info. Uploaded files stay in storage.</p>`;
 }
 function pkgBlock(){
   return`<div class="pkg" data-pkg><div class="tg"><div class="wide"><label>Package name (optional, for items with more than one package)</label><input class="pLabel" type="text"></div><div><label>Length (in)</label><input class="pL" type="text" inputmode="decimal"></div><div><label>Width (in)</label><input class="pW" type="text" inputmode="decimal"></div><div><label>Height (in)</label><input class="pH" type="text" inputmode="decimal"></div><div><label>Weight (lb)</label><input class="pWt" type="text" inputmode="decimal"></div></div>${matTable([['','Box','']])}<div class="btns"><button type="button" class="btn danger" data-pkg-rm>Remove package</button></div></div>`;
@@ -5230,7 +5232,7 @@ function newHTML(){
 }
 const rngOf=c=>[c.wr?'Weight range '+c.wr:'',c.mon||''].filter(Boolean).join(' · ');
 function rebuildSkus(){
-  SKUS=BASE.concat(Object.entries(customDocs).map(([slug,c])=>({...c,slug,custom:true,rng:rngOf(c),v:(c.v&&c.v.length)?c.v:[{parts:[]}]})));
+  SKUS=BASE.map(b=>{const f=infoMap[b.slug];return f?{...b,...f,id0:b.id}:b;}).concat(Object.entries(customDocs).map(([slug,c])=>({...c,slug,custom:true,rng:rngOf(c),v:(c.v&&c.v.length)?c.v:[{parts:[]}]})));
   SKUS.forEach(s=>{s.removed=!!removedMap[s.slug];});
 }
 function paintDyn(force){
@@ -5353,11 +5355,24 @@ dv.addEventListener('click',async e=>{
     try{await cap.db.doc('items/'+slug).set({custom});}catch(err){msg('Could not create the item: '+((err&&err.message)||'try again'));return;}
     customDocs[slug]=custom;rebuildSkus();reindex();render();go('#item-'+slug);return;
   }
-  if(t.id==='mSave'){
-    const q=$('mQty').value.trim();
-    const fam=await famPick('m');if(!fam)return;
-    await save({custom:{name:$('mName').value.trim(),fam,mk:$('mMk').value,specs:$('mSpec').value.trim(),wr:$('mWr').value.trim(),mon:$('mMon').value.trim(),qty:q===''?null:num(q)}});
-    return;
+  if(t.id==='mSave'||t.id==='mSaveB'||t.id==='mResetB'){
+    const slug=cur.slug,base=t.id!=='mSave',id=t.id==='mResetB'?'':$('mId').value.trim();
+    if(t.id!=='mResetB'){
+      if(!id){msg('Enter an item number.');return;}
+      const d=dupOf(id,slug);if(d){msg(`${d.id} is already used by another item${d.removed?' (removed)':''}. Use a different item number.`);return;}
+    }
+    if(base){
+      const info=t.id==='mResetB'?null:{id,name:$('mName').value.trim(),specs:$('mSpec').value.trim()};
+      await save({info});if(info)infoMap[slug]=info;else delete infoMap[slug];
+    }else{
+      const q=$('mQty').value.trim();
+      const fam=await famPick('m');if(!fam)return;
+      const c={id,name:$('mName').value.trim(),fam,mk:$('mMk').value,specs:$('mSpec').value.trim(),wr:$('mWr').value.trim(),mon:$('mMon').value.trim(),qty:q===''?null:num(q)};
+      await save({custom:c});customDocs[slug]={...(customDocs[slug]||{}),...c};
+    }
+    rebuildSkus();reindex();renderFilters();render();
+    const y=window.scrollY,s2=SKUS.find(x=>x.slug===slug);if(s2){openDetail('items',slug,itemHTML(s2));window.scrollTo({top:y});}
+    msg('Saved.');return;
   }
   if(t.id==='mRemove'){
     if(!t.dataset.armed){t.dataset.armed='1';t.textContent='Confirm remove';setTimeout(()=>{if(t.isConnected){delete t.dataset.armed;t.textContent='Remove item';}},4000);return;}
@@ -5565,11 +5580,11 @@ async function start(){
   await loadFams();
   setDeck(deck);
   colUnsub=DB.collection("items").onSnapshot(snap=>{
-    const m={},o={},k={},c={},rm={};
-    snap.docs.forEach(d=>{const x=d.data()||{},hr=x.hero;if(hr&&hr.id)m[d.id]=hr.id;if(x.sz)o[d.id]=x.sz;if(x.pk)k[d.id]=x.pk;if(x.custom)c[d.id]=x.custom;if(x.removed)rm[d.id]=1;});
+    const m={},o={},k={},c={},rm={},inf={};
+    snap.docs.forEach(d=>{const x=d.data()||{},hr=x.hero;if(hr&&hr.id)m[d.id]=hr.id;if(x.sz)o[d.id]=x.sz;if(x.pk)k[d.id]=x.pk;if(x.custom)c[d.id]=x.custom;if(x.removed)rm[d.id]=1;if(x.info&&x.info.id)inf[d.id]=x.info;});
     isReady();
-    if(JSON.stringify([m,o,k,c,rm])===JSON.stringify([heroMap,ovMap,pkMap,customDocs,removedMap]))return;
-    heroMap=m;ovMap=o;pkMap=k;customDocs=c;removedMap=rm;rebuildSkus();reindex();renderFilters();render();
+    if(JSON.stringify([m,o,k,c,rm,inf])===JSON.stringify([heroMap,ovMap,pkMap,customDocs,removedMap,infoMap]))return;
+    heroMap=m;ovMap=o;pkMap=k;customDocs=c;removedMap=rm;infoMap=inf;rebuildSkus();reindex();renderFilters();render();
     if(!visible())return;
     if(!inDetail&&/^#(item|part)-/.test(ph()))route();
     else if(inDetail&&cur.col==='items'&&!SKUS.some(x=>x.slug===cur.slug))route();
@@ -5678,7 +5693,7 @@ function reset(){
   started=false;if(colUnsub){colUnsub();colUnsub=null;}
   closeDetail();docSubs.clear();colSubs.clear();signed.clear();
   Object.assign(cap,{db:null,assets:null,canEdit:false,ready:false});editMode=false;
-  heroMap={};ovMap={};pkMap={};customDocs={};removedMap={};state.rem=false;setFams(null);setDeck(null);status("");$("newItem").hidden=true;$("pkImp").hidden=true;
+  heroMap={};ovMap={};pkMap={};customDocs={};removedMap={};infoMap={};state.rem=false;setFams(null);setDeck(null);status("");$("newItem").hidden=true;$("pkImp").hidden=true;
 }
 function show(){
   if(!wasVisible){trail.length=0;trail.push(ph()||'#all');}
