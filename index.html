@@ -4797,7 +4797,7 @@ a[data-blob-href]:not([href]){cursor:progress}
 </style><div id="listView">
 <header class="top">
   <div class="wrap">
-    <div class="title"><h1>Packaging strategies</h1><p>H5 and Redwood · box, tray, pad, insert, size, weight</p><button type="button" id="newItem" class="f newb" hidden>+ New item</button></div>
+    <div class="title"><h1>Packaging strategies</h1><p>E5 and Redwood · box, tray, pad, insert, size, weight</p><button type="button" id="newItem" class="f newb" hidden>+ New item</button></div>
     <div id="pkImp" class="filters" hidden><button type="button" id="pkImpBtn" class="f newb">Import handoff data (data.zip)</button><input id="pkImpFile" type="file" accept=".zip,application/zip" hidden><span class="count" id="pkImpMsg" role="status" aria-live="polite"></span></div>
     <div class="sbox">
       <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search a SKU or part number, e.g. E5-P02D or 718471" aria-label="Search SKU or part number">
@@ -4823,7 +4823,7 @@ let BASE=[],SKUS=[];
 /* How each packaging part is ordered, from the Trays / Boxes / Inserts tables */
 let HOW={'718470':'Hat, Lumi','718477':'Finished goods','718410':'Finished goods','718420':'Finished goods','718464':'Hat, Lumi','718474':'Hat, Lumi','718472':'Hat, Lumi','718638':'Finished goods (dual bar)','718471':'Domestic','718478':'Finished goods','718411':'Finished goods','718421':'Finished goods','718476':'Domestic','718475':'Domestic','718473':'Domestic','718640':'Domestic','716302':'Domestic, Uline, existing stock','718428':'Finished goods','718523':'Domestic, box for dual extension arms','718685':'Do not use','718734':'Domestic','718735':'Domestic','718736':'Domestic','718737':'Domestic','718738':'Domestic','718868':'Domestic','718869':'Domestic','718870':'Domestic','718486':'Finished goods (bulk)','718319':'Finished goods (bulk)','718314':'Finished goods (bulk)','718215':'Finished goods (bulk)','718292':'Finished goods (bulk)','718279':'Finished goods (bulk)','718213':'Finished goods (bulk)','718534':'Finished goods (bulk)'};
 let EXTRA_PARTS=[];
-const FAMS={h5cfg:'H5 configuration',h5comp:'H5 component',rdw:'Redwood'};
+const FAMS={h5cfg:'E5 configuration',h5comp:'E5 component',rdw:'Redwood'};
 const slugOf=id=>id.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 function slugBase(){const seen=new Set();BASE.forEach(s=>{let b=slugOf(s.id),k=b,n=2;while(seen.has(k))k=b+'-'+n++;seen.add(k);s.slug=k;});}
 
@@ -4866,7 +4866,7 @@ let heroMap={},ovMap={},pkMap={},customDocs={},removedMap={};
 /* same item number = same item: compares letters and digits only, so E5-P01 and e5 p01 match */
 function canEdSafe(){try{return canEd();}catch(e){return false;}}
 const dupOf=(id,except)=>{const n=norm(id);return n?SKUS.find(x=>x.slug!==except&&norm(x.id)===n):null;};
-const FILTERS=[['all','All'],['h5cfg','H5 configurations'],['h5comp','H5 components'],['rdw','Redwood']];
+const FILTERS=[['all','All'],['h5cfg','E5 configurations'],['h5comp','E5 components'],['rdw','Redwood']];
 let reviewCount=0;
 
 function renderFilters(){
@@ -5188,7 +5188,7 @@ function paintSizes(force){
 /* ---------- new items and editable materials ---------- */
 const KINDS5=['Box','Tray','Pad','Insert','Other'];
 const MKS=['','Make','Purchase','Purchase / make','Bulk purchase'];
-const FAMOPT=[['h5cfg','H5 configuration'],['h5comp','H5 component'],['rdw','Redwood']];
+const FAMOPT=[['h5cfg','E5 configuration'],['h5comp','E5 component'],['rdw','Redwood']];
 const matRow=(k='Box',pn='',n='')=>`<tr class="mrow"><td><select class="mk" aria-label="Type">${KINDS5.map(x=>`<option${x===k?' selected':''}>${x}</option>`).join('')}</select></td><td><input class="mp" type="text" aria-label="Part number" value="${esc(pn)}" placeholder="e.g. PP718471"></td><td><input class="mn" type="text" aria-label="Note" value="${esc(n||'')}" placeholder="optional"></td><td><button type="button" class="x" data-mat-rm aria-label="Remove material">×</button></td></tr>`;
 const readRows=el=>[...el.querySelectorAll('tr.mrow')].map(tr=>[tr.querySelector('.mp').value.trim(),tr.querySelector('.mk').value,tr.querySelector('.mn').value.trim()]).filter(r=>r[0]);
 const matTable=rows=>`<div class="tw"><table class="szt"><thead><tr><th>Type</th><th>Part number</th><th>Note</th><th></th></tr></thead><tbody>${rows.map(r=>matRow(r[1],r[0],r[2])).join('')}</tbody></table></div><button type="button" class="btn alt" data-mat-add>Add material</button>`;
