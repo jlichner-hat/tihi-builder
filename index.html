@@ -301,7 +301,7 @@ th.opt{text-align:right}
         <div id="libHelp" class="lib-row" hidden><span class="hint">Need a saved item changed or removed?</span><button id="contactAdmin" type="button">Contact admin</button></div>
       </div>
       <div id="pkgList" class="col"></div>
-      <p class="hint">Leave <b>Quantity to ship</b> blank to have the app fill the truck or container with that item.</p>
+      <p class="hint" id="fillHint">Leave <b>Quantity to ship</b> blank to have the app fill the truck or container with that item.</p>
       <div id="fillBox" class="col" style="gap:6px" hidden>
         <label for="fillSplit">Split the fill between blank items
           <select id="fillSplit"><option value="even">Same quantity of each item</option><option value="space">Same share of the space for each item</option></select></label>
@@ -356,15 +356,17 @@ th.opt{text-align:right}
             <option value="c53">53 ft domestic container</option>
           </optgroup>
           <option value="custom">Custom</option>
+          <option value="none">No truck (pallets only)</option>
         </select></label>
-      <div class="row r4">
+      <p id="noTruckHint" class="hint" hidden>No truck: the app builds the pallets only and skips the truck load plan. Floor loading and blank quantities need a truck or container, so they are off.</p>
+      <div class="row r4" id="trkDims">
         <label for="tL"><span>Length (<span class="u-len">in</span>)</span><input id="tL" type="number" step="0.5"></label>
         <label for="tW"><span>Width (<span class="u-len">in</span>)</span><input id="tW" type="number" step="0.5"></label>
         <label for="tH"><span>Height (<span class="u-len">in</span>)</span><input id="tH" type="number" step="0.5"></label>
         <label for="tMax"><span>Max <span class="u-wt">lb</span></span><input id="tMax" type="number" step="100"></label>
       </div>
       <label class="check" for="dbl" id="dblRow"><input id="dbl" type="checkbox"> Allow double-stacking pallets</label>
-      <p class="hint">Interior dimensions. <span id="trkUnitHint">A 53 ft van is about 630 × 98.5 × 108 in with a 45,000 lb payload.</span> Container weights are the box's rated payload, and road weight limits are often lower. Check your carrier's numbers.</p>
+      <p class="hint" id="trkDimHint">Interior dimensions. <span id="trkUnitHint">A 53 ft van is about 630 × 98.5 × 108 in with a 45,000 lb payload.</span> Container weights are the box's rated payload, and road weight limits are often lower. Check your carrier's numbers.</p>
     </section>
   </div>
 
@@ -1041,6 +1043,7 @@ function floorPlan(pkgs=state.packages){
    same quantity; "space" gives each the same share of the cube (smaller items get more). */
 const isFill=p=>p.qty===null||p.qty===undefined||p.qty==="";
 const isCont=()=>/^c/.test(state.truck);
+const noTruck=()=>state.truck==="none";
 const loadNoun=n=>(isCont()?"container":"truck")+(n===1?"":"s");
 function loadCheck(pkgs){
   if(state.loadMode==="floor"){const F=floorPlan(pkgs);return {n:F.cons.length,ok:F.skus.every(r=>r.loaded>=r.qty)}}
@@ -1051,7 +1054,7 @@ function loadCheck(pkgs){
 function resolveQtys(){
   const blank=state.packages.map((p,i)=>isFill(p)?i:-1).filter(i=>i>=0);
   const base=state.packages.map(p=>({...p,qty:isFill(p)?0:Math.max(0,Math.floor(num(p.qty)))}));
-  if(!blank.length)return {pkgs:base,fill:null};
+  if(!blank.length||noTruck())return {pkgs:base,fill:null,noFill:noTruck()?blank:null};
   const b0=loadCheck(base),N=Math.max(1,b0.n),split=state.fillSplit==="space"?"space":"even";
   const vol=i=>base[i].L*base[i].W*base[i].H;
   const fixed=base.reduce((a,p)=>a+p.qty,0);
@@ -1124,9 +1127,12 @@ function syncGlobals(){
   $("pkgCount").value=state.packages.length;$("stackH").value=vL(state.stackH);$("overhang").value=vL(state.overhang);
   $("stackInclPallet").checked=state.stackInclPallet;$("allowTip").checked=state.allowTip;$("comingle").checked=!!state.comingle;$("evenQty").checked=!!state.evenQty;$("evenQty").disabled=!state.comingle;
   $("allowTipF").checked=state.allowTip;$("floorGap").value=vL(state.floorGap||0);$("fillSplit").value=state.fillSplit||"even";
-  const fl=state.loadMode==="floor";
+  if(noTruck()&&state.loadMode==="floor")state.loadMode="pallet"; // floor load needs a truck or container
+  const fl=state.loadMode==="floor",nt=noTruck();
+  const fb=document.querySelector('#loadTabs button[data-m="floor"]');fb.disabled=nt;fb.title=nt?"Pick a truck or container in Step 3 to floor load":"";
+  $("trkDims").hidden=nt;$("trkDimHint").hidden=nt;$("noTruckHint").hidden=!nt;$("fillHint").hidden=nt;
   document.querySelectorAll("#loadTabs button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===state.loadMode));
-  $("floorOpts").hidden=!fl;$("palOpts").hidden=fl;$("addPallet").hidden=fl;$("dblRow").hidden=fl;$("palH").textContent=fl?"Floor load":"Pallets";
+  $("floorOpts").hidden=!fl;$("palOpts").hidden=fl;$("addPallet").hidden=fl;$("dblRow").hidden=fl||nt;$("palH").textContent=fl?"Floor load":"Pallets";
   $("truckPreset").value=state.truck;$("tL").value=vL(state.tL);$("tW").value=vL(state.tW);$("tH").value=vL(state.tH);$("tMax").value=vW(state.tMax);$("dbl").checked=state.dbl;
 }
 
@@ -1238,19 +1244,21 @@ function renderResults(){
     $("results").innerHTML=`<section class="panel"><div class="panel-head"><h2>Load plan</h2></div><p class="hint">Enter each item's name, length, width, height, weight and quantity to ship. The pallets and load plan show up here as soon as an item has a size.</p></section>`;return}
   const Q=resolveQtys();$("fillBox").hidden=!Q.fill;
   if(state.loadMode==="floor"){renderFloor(Q);return}
-  const R=plan(Q.pkgs); const TL=loadTruck(R.built); LAST={R,TL,Q,mode:"pallet"};
+  const NT=noTruck();
+  const R=plan(Q.pkgs); const TL=NT?{T:null,trucks:[],warnings:[]}:loadTruck(R.built); LAST={R,TL,Q,mode:"pallet",noTruck:NT};
   const totalCases=R.built.reduce((a,b)=>a+b.cases,0), totalWt=R.built.reduce((a,b)=>a+b.weight,0);
   const positions=TL.trucks.reduce((a,t)=>a+t.positions,0);
   const lastT=TL.trucks[TL.trucks.length-1];
   const lenUsed=lastT?lastT.used:0;
   const maxH=Math.max(state.stackInclPallet?state.stackH:state.stackH+Math.max(...state.pallets.map(p=>p.H||0)),...R.built.map(b=>b.height),1);
   const warn=[...R.warnings,...TL.warnings];
+  if(Q.noFill&&Q.noFill.length)warn.unshift(`${esc(Q.noFill.map(i=>state.packages[i].name||"Item "+(i+1)).join(", "))}: no quantity to ship. With No truck there is no space to fill, so enter a quantity.`);
   let h="";
   h+=fillNote(Q,"pallet");
   if(warn.length) h+=warn.map(w=>`<div class="alert">${w}</div>`).join("");
   h+=`<div class="tiles">
     <div class="tile hl"><span class="k">Pallets</span><span class="v">${R.built.length}</span><span class="s">${R.built.filter(b=>b.type==="full").length} full · ${R.built.filter(b=>b.type!=="full").length} mixed/partial</span></div>
-    <div class="tile hl"><span class="k">Trucks</span><span class="v">${TL.trucks.filter(t=>t.units.length).length||0}</span><span class="s">${positions} floor spots used</span></div>
+    ${NT?`<div class="tile hl"><span class="k">Truck</span><span class="v">None</span><span class="s">pallets only</span></div>`:`<div class="tile hl"><span class="k">Trucks</span><span class="v">${TL.trucks.filter(t=>t.units.length).length||0}</span><span class="s">${positions} floor spots used</span></div>`}
     <div class="tile"><span class="k">Items</span><span class="v">${fmt(totalCases)}</span><span class="s">${state.packages.length} sizes</span></div>
     <div class="tile"><span class="k">Gross weight</span><span class="v">${fmt(toW(totalWt))}</span><span class="s">${uW()} incl. pallets</span></div>
   </div>`;
@@ -1302,7 +1310,7 @@ function renderResults(){
         <dt>Items · layers</dt><dd>${b.cases} · ${b.layers.length}</dd>
         <dt>Cube</dt><dd>${fCube(cube)}</dd>
         ${n>1?`<dt>All ${n} pallets</dt><dd>${fW(b.weight*n)}</dd>`:""}
-        <dt>Loaded on</dt><dd>${tr||"–"}</dd>
+        ${NT?"":`<dt>Loaded on</dt><dd>${tr||"–"}</dd>`}
       </dl>
       <div class="legend">${[...counts].map(([k,c])=>`<span><i class="swatch" style="background:${color(k)}"></i>${esc(state.packages[k].name)} × ${c}</span>`).join("")}</div>
     </div>`;
@@ -1310,6 +1318,7 @@ function renderResults(){
   h+=`</div></section>`;
 
   // Truck
+  if(!NT){
   h+=`<section class="panel"><div class="panel-head"><h2>Truck load plan</h2>
     <span class="hint">${fLong(TL.T.L)} × ${fL(TL.T.W)} · ${state.dbl?"double-stacking on":"single-stacked"}</span></div>`;
   TL.trucks.forEach((t,i)=>{
@@ -1324,10 +1333,11 @@ function renderResults(){
     </div>`;
   });
   h+=`<div class="legend">${state.packages.map((p,i)=>`<span><i class="swatch" style="background:${color(i)}"></i>${esc(p.name)}</span>`).join("")}<span class="hint">Thick outline = double stack${MET()?"":" · # = lb"}</span></div></section>`;
+  }
 
   // Pallet build list
   h+=`<section class="panel"><div class="panel-head"><h2>Pallet build list</h2><span class="hint">Layers listed bottom to top</span></div>
-   <div class="tablewrap"><table><thead><tr><th>Pallets</th><th class="n">Qty</th><th>Type</th><th>Base</th><th>Contents (each)</th><th class="n">Layers</th><th class="n">Pkgs</th><th class="n">Height ${uL()}</th><th class="n">Weight ${uW()}</th><th>Truck</th></tr></thead><tbody>`;
+   <div class="tablewrap"><table><thead><tr><th>Pallets</th><th class="n">Qty</th><th>Type</th><th>Base</th><th>Contents (each)</th><th class="n">Layers</th><th class="n">Pkgs</th><th class="n">Height ${uL()}</th><th class="n">Weight ${uW()}</th>${NT?"":"<th>Truck</th>"}</tr></thead><tbody>`;
   const loc=new Map();TL.trucks.forEach((t,ti)=>t.units.forEach(u=>u.u.items.forEach(b=>loc.set(b.id,ti+1))));
   const rows=groupBuilt(R.built);
   for(const r of rows){
@@ -1337,7 +1347,7 @@ function renderResults(){
     const pill=b.type==="full"?'<span class="pill">Full</span>':b.type==="mixed"?'<span class="pill mix">Mixed</span>':'<span class="pill">Partial</span>';
     const ids=n>1?`P${b.id}–P${r.list[n-1].id}`:`P${b.id}`;
     const tr=[...new Set(r.list.map(x=>loc.get(x.id)).filter(Boolean))].map(t=>"T"+t).join(", ");
-    h+=`<tr><td class="mono">${ids}</td><td class="n">${n}</td><td>${pill}</td><td>${esc(b.pallet.name)}</td><td>${contents}</td><td class="n">${b.layers.length}</td><td class="n">${b.cases}</td><td class="n">${fmtL(b.height,1)}</td><td class="n">${fmt(toW(b.weight))}</td><td class="mono">${tr||"–"}</td></tr>`;
+    h+=`<tr><td class="mono">${ids}</td><td class="n">${n}</td><td>${pill}</td><td>${esc(b.pallet.name)}</td><td>${contents}</td><td class="n">${b.layers.length}</td><td class="n">${b.cases}</td><td class="n">${fmtL(b.height,1)}</td><td class="n">${fmt(toW(b.weight))}</td>${NT?"":`<td class="mono">${tr||"–"}</td>`}</tr>`;
   }
   h+=`</tbody></table></div>`;
   h+=`<p class="hint">Mixed pallets put the heaviest items on the bottom: full layers go heaviest item first, then partial layers on top, also heaviest first. Partial layers are shown at their share of the pallet length.</p></section>`;
@@ -1512,7 +1522,8 @@ async function buildPdf(){
   y=await pdfHeader(doc,"Ti:Hi Shipment Builder","Load report  \u00b7  "+date,PW,M);
   const totalCases=R.built.reduce((a,b)=>a+b.cases,0),totalWt=R.built.reduce((a,b)=>a+b.weight,0);
   const nTrucks=TL.trucks.filter(t=>t.units.length).length;
-  const tiles=[["Pallets",R.built.length],["Trucks",nTrucks],["Items",fmt(totalCases)],["Gross weight",fW(totalWt)]];
+  const NT=!!LAST.noTruck;
+  const tiles=[["Pallets",R.built.length],NT?["Truck","None"]:["Trucks",nTrucks],["Items",fmt(totalCases)],["Gross weight",fW(totalWt)]];
   const tw=(CW-30)/4;
   tiles.forEach(([k,v],i)=>{const x=M+i*(tw+10);doc.setDrawColor(211,216,222);doc.setLineWidth(.8);doc.rect(x,y,tw,46);
     doc.setFillColor(242,183,5);doc.rect(x,y+43,tw,3,"F");
@@ -1520,7 +1531,7 @@ async function buildPdf(){
     doc.setFont("helvetica","bold");doc.setFontSize(17);doc.setTextColor(...ink);doc.text(String(v),x+8,y+34)});
   y+=62;
   doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(...muted);
-  const settings=`Max stack height ${fL(state.stackH)} ${state.stackInclPallet?"(includes pallet)":"(product only, pallet added)"}  \u00b7  Overhang ${fL(state.overhang,MET()?1:2)}/side  \u00b7  ${state.allowTip?"Items may lie on side":"Items kept upright"}${state.comingle?(state.evenQty?"  \u00b7  Items commingled, even quantities per pallet":"  \u00b7  Items commingled on pallets"):""}  \u00b7  Truck ${fLong(state.tL)} x ${fDims([state.tW,state.tH],1," x ")}, max ${fW(state.tMax)}  \u00b7  ${state.dbl?"Double-stacking allowed":"Single-stacked"}`;
+  const settings=`Max stack height ${fL(state.stackH)} ${state.stackInclPallet?"(includes pallet)":"(product only, pallet added)"}  \u00b7  Overhang ${fL(state.overhang,MET()?1:2)}/side  \u00b7  ${state.allowTip?"Items may lie on side":"Items kept upright"}${state.comingle?(state.evenQty?"  \u00b7  Items commingled, even quantities per pallet":"  \u00b7  Items commingled on pallets"):""}${NT?"  \u00b7  No truck (pallets only)":`  \u00b7  Truck ${fLong(state.tL)} x ${fDims([state.tW,state.tH],1," x ")}, max ${fW(state.tMax)}  \u00b7  ${state.dbl?"Double-stacking allowed":"Single-stacked"}`}`;
   const lines=doc.splitTextToSize(settings+(LAST.Q&&LAST.Q.fill?"  \u00b7  "+fillText(LAST.Q,"pallet","x"):""),CW);doc.text(lines,M,y);y+=lines.length*11+8;
   heading("Items and Ti:Hi");
   doc.autoTable({startY:y,margin:{left:M,right:M},theme:"grid",styles:{fontSize:8.5,cellPadding:4,textColor:ink,lineColor:[211,216,222]},
@@ -1554,7 +1565,7 @@ async function buildPdf(){
       const tr=[...new Set(g.list.map(p=>{let t0=0;TL.trucks.forEach((t,ti)=>t.units.forEach(u=>u.u.items.forEach(q=>{if(q.id===p.id)t0=ti+1})));return t0}).filter(Boolean))].map(t=>"Truck "+t).join(", ");
       const pairs=[["Gross weight",fW(b.weight)],["Product / pallet",`${fmt(toW(b.weight-b.pallet.tare))} / ${fW(b.pallet.tare)}`],
         ["Items / layers",`${b.cases} / ${b.layers.length}`],["Cube",fCube(d.L*d.W*d.H).replace("ft³","cu ft").replace("m³","cu m")],
-        ["Contents",[...counts].map(([k,c])=>`${state.packages[k].name} x ${c}`).join(", ")],["Loaded on",tr||"-"]];
+        ["Contents",[...counts].map(([k,c])=>`${state.packages[k].name} x ${c}`).join(", ")],...(NT?[]:[["Loaded on",tr||"-"]])];
       if(n>1)pairs.splice(1,0,[`All ${n} pallets`,fW(b.weight*n)]);
       return {b,n,d,pairs}});
     const boxH=ih+58+Math.max(...info.map(o=>kvH(fw-16,o.pairs)));need(boxH+10);
@@ -1571,7 +1582,7 @@ async function buildPdf(){
     y+=boxH+10;
   }
   // Trucks
-  heading("Truck load plan",160);
+  if(!NT)heading("Truck load plan",160);
   for(let i=0;i<TL.trucks.length;i++){const t=TL.trucks[i];if(!t.units.length)continue;
     const m=await svgToPng(truckSVG(TL.T,t,i),1600);const ih=CW*m.ratio;need(ih+50);
     doc.setFont("helvetica","bold");doc.setFontSize(11);doc.setTextColor(...ink);doc.text(`Truck ${i+1}`,M,y+10);
@@ -1999,7 +2010,7 @@ $("evenQty").addEventListener("change",e=>{state.evenQty=e.target.checked;rerend
 $("dbl").addEventListener("change",e=>{state.dbl=e.target.checked;rerender()});
 $("mixPallet").addEventListener("change",e=>{state.mixPallet=e.target.value;rerender()});
 $("truckPreset").addEventListener("change",e=>{state.truck=e.target.value;const t=TRUCKS[e.target.value];
-  if(t){state.tL=t.L;state.tW=t.W;state.tH=t.H;state.tMax=t.max;syncGlobals()}rerender()});
+  if(t){state.tL=t.L;state.tW=t.W;state.tH=t.H;state.tMax=t.max}syncGlobals();rerender()});
 $("resetBtn").addEventListener("click",()=>{state=JSON.parse(JSON.stringify(EXAMPLE));palSeq=1;SHPCUR=null;$("shpName").value="";init()});
 /* New shipment: blank item fields, default pallet/truck settings, nothing open. Asks for a second click
    when what's on screen has unsaved changes. */
