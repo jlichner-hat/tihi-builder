@@ -1529,19 +1529,24 @@ async function buildPdf(){
     body:R.skus.map(r=>{const s=r.sku,x=r.res;return [s.name,[s.L,s.W,s.H].map(v=>fmtL(v,2)).join(" x "),fmt(toW(s.wt),1),fmt(s.qty)+(LAST.Q&&LAST.Q.fill&&LAST.Q.fill.blank.includes(s.idx)?" (fill)":""),x?x.pallet.name:"-",x?x.ti:"-",x?x.hi:"-",x?x.cases:"-",r.mixAll?"-":r.full,r.mixAll?"mixed":fmt(r.rem)]}),
     columnStyles:{2:{halign:"right"},3:{halign:"right"},5:{halign:"right"},6:{halign:"right"},7:{halign:"right"},8:{halign:"right"},9:{halign:"right"}}});
   y=doc.lastAutoTable.finalY+16;
-  // Layer patterns, 3 per row
-  heading("Layer patterns (top view)",200);
-  const lw=(CW-2*16)/3;
-  const withRes=R.skus.filter(r=>r.res);
-  for(let i=0;i<withRes.length;i+=3){
-    const row=withRes.slice(i,i+3);const imgs=await Promise.all(row.map(r=>svgToPng(layerSVG(r.res,r.sku.idx),600)));
-    const ih=Math.max(...imgs.map(m=>lw*m.ratio));need(ih+70);
-    row.forEach((r,j)=>{const x=M+j*(lw+16);const c=hex(color(r.sku.idx));
-      doc.setFillColor(...c);doc.rect(x,y,8,8,"F");doc.setFont("helvetica","bold");doc.setFontSize(10);doc.setTextColor(...ink);doc.text(r.sku.name,x+12,y+7.5);
-      doc.addImage(imgs[j].data,"JPEG",x,y+14,lw,lw*imgs[j].ratio);
-      const yy=y+20+ih;doc.setFontSize(12);doc.text(`${r.res.ti}:${r.res.hi} = ${r.res.cases}`,x,yy+6);
-      kv(x,yy+20,lw,[["Placed as",`${fmtL(r.res.l,1)}x${fmtL(r.res.w,1)}, ${fL(r.res.h)} up`],["Limited by",r.res.limitedBy]])});
-    y+=ih+70;
+  // Ti:Hi views: one item per row, top view (layer pattern), height view (side) and isometric of one full pallet
+  heading("Ti:Hi views (top, height, isometric)",230);
+  const lw=(CW-2*16)/3,vh=150,maxHP=Math.max(state.stackInclPallet?state.stackH:state.stackH+Math.max(...state.pallets.map(p=>p.H||0)),...R.built.map(b=>b.height),1);
+  const fitImg=(m,x,yy)=>{let iw=lw,h2=lw*m.ratio;if(h2>vh){h2=vh;iw=vh/m.ratio}doc.addImage(m.data,"JPEG",x+(lw-iw)/2,yy+(vh-h2),iw,h2)};
+  for(const r of R.skus.filter(r=>r.res)){const s=r.sku,res=r.res;
+    const fullP={id:0,pallet:res.pallet,footL:res.pallet.L+2*state.overhang,height:res.pallet.H+res.hi*res.h,layers:Array.from({length:res.hi},()=>({sku:s,cases:res.ti,h:res.h,res}))};
+    const imgs=await Promise.all([svgToPng(layerSVG(res,s.idx),600),svgToPng(sideSVG(fullP,maxHP),600),svgToPng(isoSVG(fullP,state,s.name+" pallet"),700)]);
+    need(vh+80);
+    const c=hex(color(s.idx));
+    doc.setFillColor(...c);doc.rect(M,y,8,8,"F");doc.setFont("helvetica","bold");doc.setFontSize(10);doc.setTextColor(...ink);doc.text(s.name,M+12,y+7.5);
+    doc.setFontSize(12);doc.text(`${res.ti}:${res.hi} = ${res.cases}`,M+CW,y+8,{align:"right"});
+    const yi=y+16;imgs.forEach((m,j)=>fitImg(m,M+j*(lw+16),yi));
+    doc.setFont("helvetica","normal");doc.setFontSize(7);doc.setTextColor(...muted);
+    ["TOP VIEW, ONE LAYER",`HEIGHT VIEW, ${fL(fullP.height)} TALL (RED = MAX)`,"ISOMETRIC, FULL PALLET"].forEach((t,j)=>doc.text(t,M+j*(lw+16)+lw/2,yi+vh+10,{align:"center"}));
+    kv(M,yi+vh+26,lw,[["Placed as",`${fmtL(res.l,1)}x${fmtL(res.w,1)}, ${fL(res.h)} up`]]);
+    kv(M+lw+16,yi+vh+26,lw,[["Pallet",res.pallet.name]]);
+    kv(M+2*(lw+16),yi+vh+26,lw,[["Limited by",res.limitedBy]]);
+    y=yi+vh+44;
   }
   // Finished pallets, 2 per row
   heading("Finished pallets",300);
