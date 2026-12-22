@@ -1503,6 +1503,24 @@ function pdfFooter(doc,label,PW,PH,M){
   for(let p=1;p<=pages;p++){doc.setPage(p);tape(doc,PH-34,6,PW);doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(91,102,114);
     doc.text(label,M,PH-14);doc.text(`Page ${p} of ${pages}`,PW-M,PH-14,{align:"right"})}
 }
+/* Load efficiency figures for one truck/container, shown in the PDF reports.
+   Pallet used = box cube / (pallet footprint incl. overhang x allowed product height).
+   Truck used = box cube / interior cube. Efficiency = the higher of (pallet used x floor used) and payload weight used,
+   since a load is full when either the usable space or the weight limit runs out. */
+function truckName(){if(state.truck==="custom")return isCont()?"Custom container":"Custom truck";
+  const o=document.querySelector(`#truckPreset option[value="${state.truck}"]`);return o?o.textContent.trim():"Custom"}
+const boxCube=(sku,n)=>n*(sku.L||0)*(sku.W||0)*(sku.H||0);
+function statRow(doc,x0,y0,w,items){const sw=(w-10*(items.length-1))/items.length;
+  items.forEach(([k,v],j)=>{const x=x0+j*(sw+10);doc.setDrawColor(211,216,222);doc.setLineWidth(.8);doc.rect(x,y0,sw,34);doc.setFillColor(242,183,5);doc.rect(x,y0+31,sw,3,"F");
+    doc.setFont("helvetica","normal");doc.setFontSize(7);doc.setTextColor(91,102,114);doc.text(k.toUpperCase(),x+6,y0+10);
+    doc.setFont("helvetica","bold");doc.setFontSize(12);doc.setTextColor(29,35,43);doc.text(v,x+6,y0+25)})}
+function truckStats(t,T){
+  const pallets=t.units.flatMap(p=>p.u.items);let boxes=0,cube=0,cap=0;
+  pallets.forEach(b=>{b.layers.forEach(l=>{boxes+=l.cases;cube+=boxCube(l.sku,l.cases)});
+    const hp=Math.max(0,(state.stackInclPallet?state.stackH-(b.pallet.H||0):state.stackH));cap+=b.footL*b.footW*Math.min(hp,T.H-(b.pallet.H||0))});
+  const pctPallet=cap?cube/cap*100:0,pctTruck=cube/(T.L*T.W*T.H)*100,pctWt=T.max?t.wt/T.max*100:0;
+  return {boxes,cube,pctPallet,pctTruck,pctWt,pctFloor:t.used/T.L*100,score:Math.min(100,Math.max(pctPallet*(t.used/T.L),pctWt))};
+}
 async function buildPdf(){
   const {R,TL}=LAST; const {jsPDF}=window.jspdf;
   const doc=new jsPDF({unit:"pt",format:"letter"}); const PW=612,PH=792,M=40,CW=PW-2*M;
@@ -1587,16 +1605,26 @@ async function buildPdf(){
     y+=boxH+10;
   }
   // Trucks
-  if(!NT)heading("Truck load plan",160);
+  if(!NT){heading("Truck load plan",160);
+    const Noun=isCont()?"Container":"Truck";
+    doc.setFont("helvetica","bold");doc.setFontSize(9.5);doc.setTextColor(...ink);doc.text(`${Noun} selected: ${truckName()}`,M,y+4);
+    doc.setFont("helvetica","normal");doc.setTextColor(...muted);
+    doc.text(`${fLong(TL.T.L)} x ${fDims([TL.T.W,TL.T.H],1," x ")}, ${fCube(TL.T.L*TL.T.W*TL.T.H)} inside, max ${fW(TL.T.max)}`,M+CW,y+4,{align:"right"});
+    doc.setFontSize(7.5);doc.text(doc.splitTextToSize(`Efficiency score = the higher of space score (pallet used x floor used) and payload weight used, since a load is full when either runs out. Pallet used = box cube / (pallet footprint x max stack height). ${Noun} used = box cube / inside cube.`,CW),M,y+16);
+    y+=34;}
   for(let i=0;i<TL.trucks.length;i++){const t=TL.trucks[i];if(!t.units.length)continue;
-    const m=await svgToPng(truckSVG(TL.T,t,i),1600);const ih=CW*m.ratio;need(ih+50);
-    doc.setFont("helvetica","bold");doc.setFontSize(11);doc.setTextColor(...ink);doc.text(`Truck ${i+1}`,M,y+10);
+    const m=await svgToPng(truckSVG(TL.T,t,i),1600);const ih=CW*m.ratio;need(ih+100);
+    doc.setFont("helvetica","bold");doc.setFontSize(11);doc.setTextColor(...ink);doc.text(`${isCont()?"Container":"Truck"} ${i+1}`,M,y+10);
     doc.setFont("courier","normal");doc.setFontSize(8.5);doc.setTextColor(...muted);
     doc.text(`${t.pallets} pallets  ${fmt(toW(t.wt))} / ${fW(TL.T.max)}  ${fLong(t.used).split(" ")[0]} of ${fLong(TL.T.L)} used`,M+CW,y+10,{align:"right"});
     doc.addImage(m.data,"JPEG",M,y+16,CW,ih);
     const fp=t.wt?t.front/t.wt*100:0;
     doc.setFont("helvetica","normal");doc.text(`Front half ${fW(t.front)} (${fmt(fp)}%)  \u00b7  rear half ${fW(t.rear)} (${fmt(100-fp)}%)`,M,y+ih+28);
-    y+=ih+44;
+    const st=truckStats(t,TL.T),sy=y+ih+38;
+    statRow(doc,M,sy,CW,[["Boxes",fmt(st.boxes)],["Box volume",fCube(st.cube)],["Pallet used",fmt(st.pctPallet,0)+"%"],[(isCont()?"Container":"Truck")+" used",fmt(st.pctTruck,0)+"%"],["Efficiency score",fmt(st.score,0)+"%"]]);
+    doc.setFont("helvetica","normal");doc.setFontSize(7.5);doc.setTextColor(...muted);
+    doc.text(`Floor ${fmt(st.pctFloor,0)}% used  \u00b7  weight ${fmt(st.pctWt,0)}% of max`,M+CW,sy+44,{align:"right"});
+    y=sy+56;
   }
   // Build list
   heading("Pallet build list",60);
@@ -1651,9 +1679,14 @@ async function buildFloorPdf(){
     y+=ih+44;
   }
   heading(Noun+" load plan",220);
+  doc.setFont("helvetica","bold");doc.setFontSize(9.5);doc.setTextColor(...ink);doc.text(`${Noun} selected: ${truckName()}`,M,y+4);
+  doc.setFont("helvetica","normal");doc.setTextColor(...muted);
+  doc.text(`${fLong(T.L)} x ${fDims([T.W,T.H],1," x ")}, ${fCube(T.L*T.W*T.H)} inside, max ${fW(T.max)}`,M+CW,y+4,{align:"right"});
+  doc.setFontSize(7.5);doc.text("Efficiency score = the higher of space used by cartons and payload weight used (a load is full when either limit is reached).",M,y+16);
+  y+=28;
   for(let i=0;i<cons.length;i++){const c=cons[i];
     const [iso,top]=await Promise.all([svgToPng(floorIsoSVG(T,c,i),1600),svgToPng(floorTopSVG(T,c,i),1600)]);
-    const h1=CW*iso.ratio,h2=CW*top.ratio;need(h1+h2+70);
+    const h1=CW*iso.ratio,h2=CW*top.ratio;need(h1+h2+110);
     doc.setFont("helvetica","bold");doc.setFontSize(11);doc.setTextColor(...ink);doc.text(`${Noun} ${i+1}`,M,y+10);
     doc.setFont("courier","normal");doc.setFontSize(8.5);doc.setTextColor(...muted);
     doc.text(`${fmt(c.cartons)} cartons  ${fmt(toW(c.wt))} / ${fW(T.max)}  ${fLong(c.used).split(" ")[0]} of ${fLong(T.L)} used`,M+CW,y+10,{align:"right"});
@@ -1661,7 +1694,9 @@ async function buildFloorPdf(){
     const fp=c.wt?c.front/c.wt*100:0,pct=T.max>0?c.wt/T.max*100:0;
     doc.setFont("helvetica","normal");doc.setTextColor(...(c.byWt?[180,64,31]:muted));
     doc.text(`Weight check: ${fW(c.wt)} of ${fW(T.max)} payload (${fmt(pct)}%)${c.byWt?", full by weight":""}  ·  front half ${fmt(fp)}%, rear half ${fmt(100-fp)}%`,M,y+h1+h2+34);
-    y+=h1+h2+50;
+    const pc=c.cube/(T.L*T.W*T.H)*100;
+    statRow(doc,M,y+h1+h2+42,CW,[["Boxes",fmt(c.cartons)],["Box volume",fCube(c.cube)],[Noun+" used",fmt(pc,0)+"%"],["Floor used",fmt(c.used/T.L*100,0)+"%"],["Efficiency score",fmt(Math.min(100,Math.max(pc,pct)),0)+"%"]]);
+    y+=h1+h2+90;
   }
   heading("Load list (nose to doors)",60);
   const body=[];cons.forEach((c,i)=>c.secs.forEach(sc=>body.push([`${Noun} ${i+1}`,sc.rec.sku.name,`${fLong(sc.x0)} - ${fLong(sc.x1)}`,sc.walls.length,fmt(sc.cartons),fmt(toW(sc.wt))])));
