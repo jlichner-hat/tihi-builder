@@ -603,6 +603,8 @@ th.opt{text-align:right}
         <details id="rwManage" hidden><summary>Manage saved items</summary><div id="rwLibList" class="col"></div></details>
         <p id="rwLibMsg" class="hint" role="status">Save keeps an item's packaged size and weight in the company's saved items, shared with every page. Typing a saved item number fills in the rest.</p>
       </div>
+      <label for="rwBoard">Board<select id="rwBoard"><option value="any">Any board</option><option value="C">C-Flute</option><option value="B">B-Flute</option><option value="BC">BC-Flute (double wall)</option><option value="other">Other</option></select></label>
+      <p class="hint">Only company boxes made of this board are offered, and Step 3 uses its wall thickness. Other is any board that isn't B, C or BC (E-Flute, triple wall, and so on). Boxes with no board in the inventory sheet are left out unless Any board is picked.</p>
       <datalist id="rwNames"></datalist>
       <p class="hint">Packaged size in inches (fractions like 9 1/2 work) and weight in pounds for one item. Qty is how many go in the overpack.</p>
       <div id="rwList" class="col"></div>
@@ -3237,7 +3239,7 @@ const RW_EXAMPLE=[
   {item:"EX-200",desc:"Example shelf",L:"30",W:"14",H:"1 1/2",wt:"6",qty:"3"},
   {item:"EX-300",desc:"Example hardware kit",L:"10",W:"8",H:"4",wt:"3",qty:"1"},
   {item:"EX-400",desc:"Example top",L:"36",W:"16",H:"1",wt:"9",qty:"1"}];
-let rw={rows:[],pad:0,up:false,count:5,wall:"0.1875",yearly:""},rwLast=null,rwView="ideal",rwTimer=0,rwStarted=false;
+let rw={rows:[],pad:0,up:false,count:5,wall:"0.1875",yearly:"",board:"any"},rwLast=null,rwView="ideal",rwTimer=0,rwStarted=false;
 let RWLIB=[],rwDelArm=null,rwLibStarted=false;
 const rwN=v=>bfN(Math.round(v*1000)/1000);
 const rwKey=s=>String(s).trim().toLowerCase();
@@ -3246,7 +3248,24 @@ function rwSave(){try{localStorage.setItem(RW_KEY,JSON.stringify(rw))}catch(e){}
   try{const s=JSON.parse(localStorage.getItem(RW_KEY)||"null");if(s&&Array.isArray(s.rows))rw={...rw,...s}}catch(e){}
   if(!rw.rows.length)rw.rows=[{item:"",desc:"",L:"",W:"",H:"",wt:"",qty:"1"}];
   $("rwPad").value=rw.pad||0;$("rwUp").checked=!!rw.up;$("rwCount").value=String(rw.count||5);$("rwYearly").value=rw.yearly||"";$("rwWall").value=String(rw.wall||"0.1875");if(!$("rwWall").value)$("rwWall").value="0.1875";
+  $("rwBoard").value=rw.board||"any";if(!$("rwBoard").value)$("rwBoard").value="any";
 })();
+/* Board filter (Step 1). The inventory sheet's Board column is shown as the flute name (bfFlute);
+   this reads it as B, C, BC, E or other, and "" when the sheet has no board for that box. */
+const RW_BOARD_WALL={B:"0.125",C:"0.1875",BC:"0.3125"};
+function rwBoardOf(b,src){
+  const i=src.extra.findIndex(h=>/^(board|flute|boardthickness|wall|boardtype|flutetype)$/.test(bfKey(h)));
+  const v=i>=0?String(b.extra[i]||"").trim().toUpperCase():"";if(!v)return "";
+  if(/\bBC\b|\bCB\b|B\s*\/\s*C|C\s*\/\s*B|DOUBLE|\bDW\b/.test(v))return "BC";
+  if(/TRIPLE|\bTW\b|\bAAA\b/.test(v))return "other";
+  if(/\bE\b|E-FLUTE/.test(v))return "E";
+  if(/\bB\b|B-FLUTE/.test(v))return "B";
+  if(/\bC\b|C-FLUTE|SINGLE/.test(v))return v.includes("SINGLE")&&!/\bC\b|C-FLUTE/.test(v)?"other":"C";
+  return "other";
+}
+function rwBoardOk(b,src,want){if(!want||want==="any")return true;const k=rwBoardOf(b,src);
+  return want==="other"?!!k&&!["B","C","BC"].includes(k):k===want}
+const rwBoardName=w=>({C:"C-Flute",B:"B-Flute",BC:"BC-Flute",other:"other"})[w]||"";
 
 /* --- packing --- */
 const RW_E=1e-6;
@@ -3337,7 +3356,9 @@ function rwSearch(rows,units,up,pad,count,vol){
     .filter(x=>x.in.L>0&&x.in.W>0&&x.in.H>0&&x.in.L*x.in.W*x.in.H>=vol-RW_E).sort((a,c)=>a.vol-c.vol);
   let tried=0;
   for(const x of cand){
-    if(fits.length>=count||tried>=80)break;
+    // past the count, keep going only for boxes the same size as the last one shown (e.g. the same box in another board)
+    if(tried>=80)break;
+    if(fits.length>=count){const k=c=>[c.in.L,c.in.W,c.in.H].sort((a,b)=>a-b).map(v=>v.toFixed(3)).join("x");if(k(x)!==k(fits[fits.length-1]))break}
     // a box turned on its side can work when items may lie down
     const turns=up?[[x.in.L,x.in.W,x.in.H]]:[[x.in.L,x.in.W,x.in.H],[x.in.L,x.in.H,x.in.W],[x.in.W,x.in.H,x.in.L]];
     let P=null;
@@ -3430,8 +3451,12 @@ function rwCompute(){
   rwLast.alts=(best.alts||[]).map(a=>({P:a.P,e:a.e,box:{L:a.e[0]+2*pad,W:a.e[1]+2*pad,H:a.e[2]+2*pad}}));
   const usable=bf.rows.length&&bf.source!=="the sample list";
   rwLast.coSample=!usable;
-  rwLast.co=rwSearch(bf.rows,units,up,pad,count,vol);
-  rwLast.ul=ul.state==="ok"?rwSearch(ul.rows,units,up,pad,count,vol):null;
+  const board=rw.board||"any",coRows=bf.rows.filter(b=>rwBoardOk(b,bf,board));
+  rwLast.board=board;rwLast.boardOut=bf.rows.length-coRows.length;
+  rwLast.co=rwSearch(coRows,units,up,pad,count,vol);
+  // Uline's standard 200 lb test boxes are single wall with no flute listed, so they are left out for BC and Other.
+  rwLast.ulOff=board==="BC"||board==="other";
+  rwLast.ul=rwLast.ulOff?[]:ul.state==="ok"?rwSearch(ul.rows,units,up,pad,count,vol):null;
   if(!["ideal"].concat(rwLast.alts.map((_,i)=>"alt"+i),rwLast.co.map((_,i)=>"co"+i),(rwLast.ul||[]).map((_,i)=>"ul"+i)).includes(rwView))rwView="ideal";
 }
 function rwPick(){
@@ -3508,14 +3533,16 @@ function rwRender(){
   // company boxes
   h+=`<section class="panel"><div class="panel-head"><h2>Company boxes</h2><span class="hint">Smallest first</span></div>`;
   if(L.coSample)h+=`<p class="hint">The company box inventory isn't loaded, so these come from a sample list. Open Box finder to check the inventory connection.</p>`;
-  h+=L.co.length?rwCards(L.co,"co",bf):`<div class="alert">No box in the ${L.coSample?"sample list":"inventory"} holds all of these items${L.pad?` with ${rwN(L.pad)} in per side`:""}.</div>`;
+  if(L.board&&L.board!=="any")h+=`<p class="hint">Only ${esc(rwBoardName(L.board))} boxes (${fmt(bf.rows.length-L.boardOut)} of ${fmt(bf.rows.length)}). Pick Any board in Step 1 to see them all.</p>`;
+  h+=L.co.length?rwCards(L.co,"co",bf):`<div class="alert">No ${L.board&&L.board!=="any"?esc(rwBoardName(L.board))+" ":""}box in the ${L.coSample?"sample list":"inventory"} holds all of these items${L.pad?` with ${rwN(L.pad)} in per side`:""}.</div>`;
   if(rwYear()){const y=rwYear(),b0=L.co[0];
     h+=`<p class="verdict">${b0?`At <b>${fmt(y)}</b> a year, ${esc(b0.b.name)} ships <b>${fmt((b0.vol-iv)*y/1728,0)} cu ft</b> more space a year than a new ${[ib.L,ib.W,ib.H].map(rwN).join(" × ")} box (${fmt(100*(b0.vol/iv-1),0)}% more per overpack).`:
       `At <b>${fmt(y)}</b> a year, nothing in stock fits, so a new ${[ib.L,ib.W,ib.H].map(rwN).join(" × ")} box would be needed.`}</p>`}
   h+=`</section>`;
   // Uline
   h+=`<section class="panel"><div class="panel-head"><h2>Uline boxes</h2><span class="hint">200 lb test, inside dims</span></div>`;
-  if(!L.ul)h+=`<p class="hint">${ul.state==="failed"?"The Uline size list didn't load.":"Loading the Uline size list..."}</p>`;
+  if(L.ulOff)h+=`<p class="hint">Uline's standard boxes in this list are single wall, so they aren't shown for ${esc(rwBoardName(L.board))} board.</p>`;
+  else if(!L.ul)h+=`<p class="hint">${ul.state==="failed"?"The Uline size list didn't load.":"Loading the Uline size list..."}</p>`;
   else{
     if(L.wt>RW_ULINE_MAX_LB)h+=`<div class="alert">The contents weigh ${fmt(L.wt,1)} lb. Uline's 200 lb test boxes are rated for up to ${RW_ULINE_MAX_LB} lb, so look at a heavier duty box.</div>`;
     h+=L.ul.length?rwCards(L.ul,"ul",ul):`<div class="alert">None of the ${fmt(ul.rows.length)} Uline sizes in the list holds all of these items.</div>`;
@@ -3608,7 +3635,7 @@ $("rwSaveRes").addEventListener("click",async()=>{
     inside_l:ib.L,inside_w:ib.W,inside_h:ib.H,wall_in:T?T.wall:null,outside_l:T?T.b.L:null,outside_w:T?T.b.W:null,outside_h:T?T.b.H:null,
     fill_pct:+(100*L.vol/(ib.L*ib.W*ib.H)).toFixed(1),tihi:T?`${T.r.ti}:${T.r.hi}`:null,per_pallet:T?T.r.cases:null,
     best_company_box:L.co[0]&&!L.coSample?L.co[0].b.name:null,best_uline_box:L.ul&&L.ul[0]?L.ul[0].b.name:null,
-    settings:{pad:rw.pad,up:rw.up,wall:rw.wall,count:rw.count},bom:rw.rows.filter(r=>!rwBlank(r)),created_by:PROFILE.id};
+    settings:{pad:rw.pad,up:rw.up,wall:rw.wall,count:rw.count,board:rw.board||"any"},bom:rw.rows.filter(r=>!rwBlank(r)),created_by:PROFILE.id};
   $("rwSaveRes").disabled=true;
   try{const {error}=await sb.from("redwood_results").insert(row);if(error)throw error;await rwLoadSaved();rwResMsg(`Saved ${name}.`);$("rwSaveName").value=""}
   catch(err){rwResMsg(/redwood_results/.test(err.message||"")?RW_NO_TABLE:"Couldn't save: "+(err.message||"try again in a moment."))}
@@ -3618,9 +3645,9 @@ $("rwSavedList").addEventListener("click",async e=>{
   const ld=e.target.dataset.rwload,del=e.target.dataset.rwresdel;
   if(ld){const r=RWRES.find(x=>x.id===ld);if(!r)return;const st=r.settings||{};
     rw={...rw,rows:(r.bom||[]).map(x=>({item:x.item||"",desc:x.desc||"",L:x.L||"",W:x.W||"",H:x.H||"",wt:x.wt||"",qty:x.qty||"1"})),
-      pad:st.pad||0,up:!!st.up,wall:st.wall||rw.wall,count:st.count||rw.count,yearly:r.yearly_qty?String(r.yearly_qty):""};
+      pad:st.pad||0,up:!!st.up,wall:st.wall||rw.wall,count:st.count||rw.count,board:st.board||"any",yearly:r.yearly_qty?String(r.yearly_qty):""};
     if(!rw.rows.length)rw.rows=[{item:"",desc:"",L:"",W:"",H:"",wt:"",qty:"1"}];
-    $("rwPad").value=rw.pad;$("rwUp").checked=rw.up;$("rwWall").value=String(rw.wall);$("rwCount").value=String(rw.count);$("rwYearly").value=rw.yearly;
+    $("rwPad").value=rw.pad;$("rwUp").checked=rw.up;$("rwWall").value=String(rw.wall);$("rwCount").value=String(rw.count);$("rwYearly").value=rw.yearly;$("rwBoard").value=rw.board;
     rwView="ideal";rwRenderRows();rwRun();rwResMsg(`Loaded ${r.name}.`);window.scrollTo(0,0);return}
   if(!del)return;
   if(rwResArm!==del){rwResArm=del;rwRenderSaved();return}
@@ -3691,14 +3718,16 @@ $("rwExample").addEventListener("click",()=>{rw.rows=RW_EXAMPLE.map(r=>({...r}))
 $("rwNew").addEventListener("click",e=>{const b=e.currentTarget;
   if(!b.dataset.armed){b.dataset.armed="1";b.textContent="Click again to clear everything";setTimeout(()=>{delete b.dataset.armed;b.textContent="New item"},4000);return}
   delete b.dataset.armed;b.textContent="New item";
-  rwPkgIdVal="";rw={...rw,rows:[{item:"",desc:"",L:"",W:"",H:"",wt:"",qty:"1"}],pad:0,up:false,yearly:"",wall:"0.1875"};
-  $("rwPad").value=0;$("rwUp").checked=false;$("rwYearly").value="";$("rwWall").value="0.1875";
+  rwPkgIdVal="";rw={...rw,rows:[{item:"",desc:"",L:"",W:"",H:"",wt:"",qty:"1"}],pad:0,up:false,yearly:"",wall:"0.1875",board:"any"};
+  $("rwPad").value=0;$("rwUp").checked=false;$("rwYearly").value="";$("rwWall").value="0.1875";$("rwBoard").value="any";
   ["rwSaveName","rwPaste"].forEach(id=>{if($(id))$(id).value=""});$("rwPasteBox").open=false;$("rwPasteMsg").textContent="";
   rwView="ideal";rwSave();rwRenderRows();rwRun();window.scrollTo(0,0)});
 $("rwClear").addEventListener("click",()=>{rw.rows=[{item:"",desc:"",L:"",W:"",H:"",wt:"",qty:"1"}];rwView="ideal";rwRenderRows();rwRun()});
 $("rwPad").addEventListener("input",()=>{rw.pad=$("rwPad").value;rwSchedule()});
 $("rwUp").addEventListener("change",()=>{rw.up=$("rwUp").checked;rwRun()});
 $("rwCount").addEventListener("change",()=>{rw.count=+$("rwCount").value;rwRun()});
+$("rwBoard").addEventListener("change",()=>{rw.board=$("rwBoard").value;
+  if(RW_BOARD_WALL[rw.board]){rw.wall=RW_BOARD_WALL[rw.board];$("rwWall").value=rw.wall}rwRun()});
 $("rwWall").addEventListener("change",()=>{rw.wall=$("rwWall").value;rwSave();if(rwLast)rwRender()});
 $("rwYearly").addEventListener("input",()=>{rw.yearly=$("rwYearly").value;rwSave();if(rwLast)rwRender()});
 $("rwResults").addEventListener("click",e=>{const v=e.target.dataset.rwview;if(!v||!rwLast)return;rwView=v;rwRender();
@@ -3799,16 +3828,17 @@ async function buildRwPdf(){
   const boxRows=list=>list.map(x=>{const e=rwExt(x.P);return [x.b.name,x3([x.b.L,x.b.W,x.b.H]),x3(e),x.turn.map((v,j)=>rwN(v-e[j])).join(" / "),fmt(100*(1-L.vol/x.vol),0)+"%"]});
   heading("Company boxes that hold everything");
   if(L.coSample){doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(...muted);doc.text("The company box inventory wasn't loaded, so these come from a sample list.",M,y);y+=14}
+  if(L.board&&L.board!=="any"){doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(...muted);doc.text(`Board: ${rwBoardName(L.board)} boxes only.`,M,y);y+=14}
   if(L.co.length)table(["Box","Inside L x W x H","Packed block","Spare room L / W / H","Empty"],boxRows(L.co),[4]);
   if(rwYear()){const yq=rwYear(),b0=L.co[0];doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(...ink);
     doc.text(doc.splitTextToSize(b0?`At ${fmt(yq)} a year, ${b0.b.name} ships ${fmt((b0.vol-iv)*yq/1728,0)} cu ft more space a year than a new ${x3(ib)} in box (${fmt(100*(b0.vol/iv-1),0)}% more per overpack).`:
       `At ${fmt(yq)} a year, nothing in stock fits, so a new ${x3(ib)} in box would be needed.`,CW),M,y);y+=24}
-  else{doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(...ink);doc.text("No company box holds all of these items.",M,y);y+=18}
+  else if(!L.co.length){doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(...ink);doc.text(`No ${L.board&&L.board!=="any"?rwBoardName(L.board)+" ":""}company box holds all of these items.`,M,y);y+=18}
   heading("Uline boxes (200 lb test)");
   if(L.wt>RW_ULINE_MAX_LB){doc.setFont("helvetica","bold");doc.setFontSize(9);doc.setTextColor(180,64,31);
     doc.text(`Contents weigh ${fmt(L.wt,1)} lb. Uline's 200 lb test boxes are rated for up to ${RW_ULINE_MAX_LB} lb.`,M,y);y+=14}
   if(L.ul&&L.ul.length)table(["Part number","Inside L x W x H","Packed block","Spare room L / W / H","Empty"],boxRows(L.ul),[4]);
-  else{doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(...ink);doc.text(L.ul?"None of the Uline sizes in the list holds all of these items.":"The Uline size list wasn't loaded.",M,y);y+=18}
+  else{doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(...ink);doc.text(L.ulOff?`Not shown: Uline's standard boxes are single wall, not ${rwBoardName(L.board)}.`:L.ul?"None of the Uline sizes in the list holds all of these items.":"The Uline size list wasn't loaded.",M,y);y+=18}
   need(30);doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(...muted);
   doc.text(doc.splitTextToSize("The packing pictures show one way to pack the items, found by computer. A person may find a tighter one. Check Uline prices and stock on uline.com.",CW),M,y);
   pdfFooter(doc,`Redwood Overpack  ·  ${date}`,PW,PH,M);
